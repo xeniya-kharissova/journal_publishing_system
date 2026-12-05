@@ -11,8 +11,8 @@ body:
   type: json
   content: |-
     {
-      "email": "user@example.com",
-      "password": "password123"
+      "email": "admin@journal-platform.org",
+      "password": "DemoPassword123!"
     }
 scripts:
   - type: afterResponse

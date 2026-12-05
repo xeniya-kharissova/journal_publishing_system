@@ -15,6 +15,16 @@ Built with **Python 3.11+**, **FastAPI**, **Pydantic v2**, **SQLAlchemy 2.0**, a
 
 ## Quickstart
 
+### Prerequisites & Clone
+
+Verify that **Python 3.11 or higher** is installed, then clone the repository and enter the project directory:
+
+```bash
+python3 --version  # Windows PowerShell: python --version (requires 3.11+)
+git clone [https://github.com/xeniya-kharissova/journal_publishing_system.git](https://github.com/xeniya-kharissova/journal_publishing_system.git)
+cd journal_publishing_system
+```
+
 ### Windows (PowerShell)
 
 ```powershell
