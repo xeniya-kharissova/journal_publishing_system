@@ -1,4 +1,4 @@
-$kind: http-request
+﻿$kind: http-request
 name: Log in with email and password
 order: 2000
 method: POST
@@ -21,4 +21,7 @@ scripts:
       const json = pm.response.json();
       if (json.access_token) {
         pm.collectionVariables.set("accessToken", json.access_token);
+        if (pm.environment.name) {
+          pm.environment.set("accessToken", json.access_token);
+        }
       }

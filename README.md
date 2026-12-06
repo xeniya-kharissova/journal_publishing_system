@@ -21,7 +21,7 @@ Verify that **Python 3.11 or higher** is installed, then clone the repository an
 
 ```bash
 python3 --version  # Windows PowerShell: python --version (requires 3.11+)
-git clone [https://github.com/xeniya-kharissova/journal_publishing_system.git](https://github.com/xeniya-kharissova/journal_publishing_system.git)
+git clone https://github.com/xeniya-kharissova/journal_publishing_system.git
 cd journal_publishing_system
 ```
 
