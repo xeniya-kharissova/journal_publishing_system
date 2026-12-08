@@ -1,2 +1,18 @@
-baseUrl https://example.com
-accessToken
+{
+  "name": "Demo_Staging",
+  "values": [
+    {
+      "key": "baseUrl",
+      "value": "https://example.com",
+      "type": "default",
+      "enabled": true
+    },
+    {
+      "key": "accessToken",
+      "value": "",
+      "type": "secret",
+      "enabled": true
+    }
+  ],
+  "_postman_variable_scope": "environment"
+}
