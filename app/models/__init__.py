@@ -35,6 +35,7 @@ from app.models.review import (
     ReviewInvitationStatus,
     ReviewRecommendation,
 )
+from app.models.technical_check import TechnicalCheckReport, TechnicalCheckStatus
 from app.models.user import User
 
 __all__ = [
@@ -64,5 +65,7 @@ __all__ = [
     "ReviewInvitation",
     "ReviewInvitationStatus",
     "ReviewRecommendation",
+    "TechnicalCheckReport",
+    "TechnicalCheckStatus",
     "User",
 ]

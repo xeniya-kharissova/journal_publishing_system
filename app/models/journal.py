@@ -148,6 +148,12 @@ class JournalWorkflowConfig(Base):
         default=False,
         server_default=false(),
     )
+    require_technical_check_pass: Mapped[bool] = mapped_column(
+        Boolean,
+        nullable=False,
+        default=False,
+        server_default=false(),
+    )
     desk_review_sla_days: Mapped[int] = mapped_column(
         Integer,
         nullable=False,

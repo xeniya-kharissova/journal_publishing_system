@@ -510,35 +510,101 @@ def seed_demo_data(db: Session, storage: StorageAdapter) -> SeedSummary:
         email="editor.cs@journal-platform.org",
         full_name="Dr. David Chen",
         affiliation="School of Computing, Pacific Tech",
-        expertise_keywords=["systems engineering", "databases", "cloud computing"],
+        expertise_keywords=[
+            "systems engineering",
+            "databases",
+            "cloud computing",
+            "serverless",
+            "distributed systems",
+            "indexing",
+        ],
+    )
+    editor_ml = _get_or_create_user(
+        db,
+        email="editor.ml@journal-platform.org",
+        full_name="Dr. Maya Lin",
+        affiliation="Stanford AI Lab",
+        expertise_keywords=[
+            "machine learning",
+            "nlp",
+            "automated peer review",
+            "edge computing",
+            "scheduling",
+        ],
     )
     editor_bio = _get_or_create_user(
         db,
         email="editor.bio@journal-platform.org",
         full_name="Dr. Sofia Alvarez",
         affiliation="Center for Genomic Informatics",
-        expertise_keywords=["genomics", "biostatistics", "reproducibility"],
+        expertise_keywords=["genomics", "biostatistics", "reproducibility", "clinical pipelines"],
     )
     reviewer_1 = _get_or_create_user(
         db,
         email="reviewer1@uni-alpha.edu",
         full_name="Prof. Liam O'Connor",
         affiliation="University of Alpha",
-        expertise_keywords=["distributed systems", "consensus", "fault tolerance"],
+        expertise_keywords=[
+            "distributed systems",
+            "consensus",
+            "fault tolerance",
+            "serverless",
+            "deterministic replay",
+            "edge computing",
+        ],
     )
     reviewer_2 = _get_or_create_user(
         db,
         email="reviewer2@uni-beta.edu",
         full_name="Dr. Priya Patel",
         affiliation="Beta Institute of Technology",
-        expertise_keywords=["machine learning", "nlp", "automated peer review"],
+        expertise_keywords=[
+            "machine learning",
+            "nlp",
+            "automated peer review",
+            "databases",
+            "indexing",
+            "reinforcement learning",
+        ],
     )
     reviewer_3 = _get_or_create_user(
         db,
         email="reviewer3@uni-gamma.edu",
         full_name="Dr. Henrik Lindholm",
         affiliation="Gamma Medical Center",
-        expertise_keywords=["bioinformatics", "genomics", "open data"],
+        expertise_keywords=[
+            "bioinformatics",
+            "genomics",
+            "open data",
+            "clinical pipelines",
+            "variant annotation",
+        ],
+    )
+    reviewer_coi_aff = _get_or_create_user(
+        db,
+        email="reviewer.coi.aff@uni-delta.edu",
+        full_name="Dr. Owen Miller",
+        affiliation="Delta State University",
+        expertise_keywords=[
+            "distributed systems",
+            "serverless",
+            "deterministic replay",
+            "edge computing",
+            "consensus protocols",
+        ],
+    )
+    reviewer_coi_coauthor = _get_or_create_user(
+        db,
+        email="reviewer.coi.coauthor@uni-zeta.edu",
+        full_name="Dr. Nadia Kowalski",
+        affiliation="Zeta Computing Institute",
+        expertise_keywords=[
+            "serverless",
+            "deterministic replay",
+            "debugging",
+            "distributed systems",
+            "databases",
+        ],
     )
     author_1 = _get_or_create_user(
         db,
@@ -592,8 +658,11 @@ def seed_demo_data(db: Session, storage: StorageAdapter) -> SeedSummary:
     memberships_spec = [
         (jcs, chief_cs, JournalRole.CHIEF_EDITOR),
         (jcs, editor_cs, JournalRole.HANDLING_EDITOR),
+        (jcs, editor_ml, JournalRole.HANDLING_EDITOR),
         (jcs, reviewer_1, JournalRole.REVIEWER),
         (jcs, reviewer_2, JournalRole.REVIEWER),
+        (jcs, reviewer_coi_aff, JournalRole.REVIEWER),
+        (jcs, reviewer_coi_coauthor, JournalRole.REVIEWER),
         (jcs, author_1, JournalRole.AUTHOR),
         (bio, chief_bio, JournalRole.CHIEF_EDITOR),
         (bio, editor_bio, JournalRole.HANDLING_EDITOR),
@@ -755,7 +824,14 @@ def seed_demo_data(db: Session, storage: StorageAdapter) -> SeedSummary:
                 "orcid": author_1.orcid,
                 "is_corresponding": True,
                 "user_id": author_1.id,
-            }
+            },
+            {
+                "full_name": reviewer_coi_coauthor.full_name,
+                "email": reviewer_coi_coauthor.email,
+                "affiliation": reviewer_coi_coauthor.affiliation,
+                "is_corresponding": False,
+                "user_id": reviewer_coi_coauthor.id,
+            },
         ],
         transitions=[
             (ManuscriptStatus.DRAFT, ManuscriptStatus.SUBMITTED, author_1, "Initial submission."),

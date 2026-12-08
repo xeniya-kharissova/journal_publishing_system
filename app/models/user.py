@@ -31,6 +31,30 @@ class User(Base):
         default=5,
         server_default="5",
     )
+    max_active_edits: Mapped[int] = mapped_column(
+        Integer,
+        nullable=False,
+        default=10,
+        server_default="10",
+    )
+    annual_edit_quota: Mapped[int] = mapped_column(
+        Integer,
+        nullable=False,
+        default=50,
+        server_default="50",
+    )
+    annual_review_quota: Mapped[int] = mapped_column(
+        Integer,
+        nullable=False,
+        default=24,
+        server_default="24",
+    )
+    is_available: Mapped[bool] = mapped_column(
+        Boolean,
+        nullable=False,
+        default=True,
+        server_default=true(),
+    )
     is_system_admin: Mapped[bool] = mapped_column(
         Boolean,
         nullable=False,

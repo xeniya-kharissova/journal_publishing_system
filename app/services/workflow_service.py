@@ -6,6 +6,7 @@ from sqlalchemy import exists, func, or_, select
 from sqlalchemy.orm import Session, selectinload
 
 from app.adapters.email import EmailAdapter
+from app.adapters.storage import StorageAdapter
 from app.core.errors import BadRequestError, ConflictError, ForbiddenError, NotFoundError
 from app.models.journal import JournalMembership, JournalRole, JournalWorkflowConfig
 from app.models.manuscript import (
@@ -14,9 +15,16 @@ from app.models.manuscript import (
     ManuscriptStatus,
     ManuscriptStatusHistory,
 )
+from app.models.technical_check import TechnicalCheckStatus
 from app.models.user import User
 from app.schemas.manuscript import ManuscriptStatusHistoryResponse
-from app.services import journal_service, manuscript_service, notification_service, review_service
+from app.services import (
+    journal_service,
+    manuscript_service,
+    notification_service,
+    review_service,
+    technical_check_service,
+)
 
 _TERMINAL_STATUSES: frozenset[ManuscriptStatus] = frozenset(
     {
@@ -172,6 +180,7 @@ def submit_manuscript(
     current_user: User,
     note: str | None = None,
     email_adapter: EmailAdapter | None = None,
+    storage: StorageAdapter | None = None,
 ) -> Manuscript:
     """Formally submit a draft manuscript once at least one PDF version has been uploaded."""
     manuscript = manuscript_service.get_manuscript_or_404(db, manuscript_id)
@@ -212,6 +221,12 @@ def submit_manuscript(
         to_status=ManuscriptStatus.SUBMITTED,
         actor=current_user,
         note=note,
+    )
+    technical_check_service.run_technical_check_for_manuscript(
+        db,
+        manuscript=manuscript,
+        storage=storage,
+        commit=False,
     )
     db.commit()
     refreshed = manuscript_service.get_manuscript_or_404(db, manuscript.id)
@@ -524,17 +539,55 @@ def advance_to_under_review(
     manuscript_id: int,
     current_user: User,
     note: str | None = None,
+    override_reason: str | None = None,
 ) -> Manuscript:
     """Advance a manuscript into under_review (from desk_review, or submitted if desk review is disabled)."""
     manuscript = manuscript_service.get_manuscript_or_404(db, manuscript_id)
     _require_assigned_or_chief_editor(db, manuscript=manuscript, user=current_user)
+
+    cleaned_override = override_reason.strip() if override_reason and override_reason.strip() else None
+    is_chief_or_admin = manuscript_service.has_chief_editorial_access(
+        db,
+        manuscript=manuscript,
+        user=current_user,
+    )
+    if cleaned_override is not None and not is_chief_or_admin:
+        raise ForbiddenError(
+            "Only a non-conflicted journal Chief Editor or System Admin can override technical check gates.",
+            code="quality_gate_override_forbidden",
+            details={"journal_id": manuscript.journal_id, "manuscript_id": manuscript.id},
+        )
+
+    config = journal_service.get_workflow_config(db, manuscript.journal_id)
+    effective_note = note
+    if config.require_technical_check_pass:
+        latest_report = technical_check_service.get_latest_technical_check_report_for_version(
+            db,
+            manuscript_id=manuscript.id,
+            version_number=manuscript.current_version_number,
+        )
+        if latest_report is None or latest_report.status != TechnicalCheckStatus.PASSED.value:
+            if cleaned_override is None:
+                raise ConflictError(
+                    "Technical check has not passed for the current manuscript version.",
+                    code="technical_check_failed",
+                    details={
+                        "manuscript_id": manuscript.id,
+                        "version_number": manuscript.current_version_number,
+                        "report_id": latest_report.id if latest_report is not None else None,
+                        "status": latest_report.status if latest_report is not None else None,
+                    },
+                )
+            override_note = f"Technical check gate overridden by Chief Editor: {cleaned_override}"
+            effective_note = f"{note.strip()} | {override_note}" if note and note.strip() else override_note
 
     transition_manuscript_status(
         db,
         manuscript=manuscript,
         to_status=ManuscriptStatus.UNDER_REVIEW,
         actor=current_user,
-        note=note,
+        note=effective_note,
+        workflow_config=config,
     )
     db.commit()
     return manuscript_service.get_manuscript_or_404(db, manuscript.id)

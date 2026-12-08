@@ -18,6 +18,7 @@ from app.core.pagination import PaginatedResponse
 from app.models.manuscript import ManuscriptStatus
 from app.models.user import User
 from app.schemas.manuscript import (
+    AdvanceToReviewRequest,
     AssignEditorRequest,
     DeskRejectRequest,
     ExtractedManuscriptMetadataResponse,
@@ -28,7 +29,14 @@ from app.schemas.manuscript import (
     ManuscriptVersionResponse,
     WorkflowNoteRequest,
 )
-from app.services import manuscript_service, workflow_service
+from app.schemas.matching import CandidateRecommendationItem
+from app.schemas.technical_check import TechnicalCheckReportResponse
+from app.services import (
+    manuscript_service,
+    matching_service,
+    technical_check_service,
+    workflow_service,
+)
 
 router = APIRouter(prefix="/manuscripts", tags=["Manuscripts & Files"])
 
@@ -240,14 +248,16 @@ def submit_manuscript(
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
     email_adapter: EmailAdapter = Depends(get_email_adapter),
+    storage: StorageAdapter = Depends(get_storage_adapter),
 ) -> ManuscriptResponse:
-    """Transition a draft manuscript with an uploaded PDF to submitted status."""
+    """Transition a draft manuscript with an uploaded PDF to submitted status and run technical check."""
     manuscript = workflow_service.submit_manuscript(
         db,
         manuscript_id=manuscript_id,
         current_user=current_user,
         note=payload.note if payload else None,
         email_adapter=email_adapter,
+        storage=storage,
     )
     return ManuscriptResponse.model_validate(manuscript)
 
@@ -367,15 +377,87 @@ def desk_reject_manuscript(
 )
 def advance_to_under_review(
     manuscript_id: int,
-    payload: WorkflowNoteRequest | None = None,
+    payload: AdvanceToReviewRequest | None = None,
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ) -> ManuscriptResponse:
-    """Advance manuscript into under_review and initialize review round 1."""
+    """Advance manuscript into under_review, enforcing technical check gate when configured."""
     manuscript = workflow_service.advance_to_under_review(
         db,
         manuscript_id=manuscript_id,
         current_user=current_user,
         note=payload.note if payload else None,
+        override_reason=payload.override_reason if payload else None,
     )
     return ManuscriptResponse.model_validate(manuscript)
+
+
+@router.get(
+    "/{manuscript_id}/technical-checks",
+    response_model=list[TechnicalCheckReportResponse],
+    summary="List automated technical check reports for a manuscript",
+)
+def list_manuscript_technical_checks(
+    manuscript_id: int,
+    version_number: int | None = Query(
+        default=None,
+        ge=1,
+        description="Optional filter for a specific manuscript version number.",
+    ),
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> list[TechnicalCheckReportResponse]:
+    """Return automated technical check reports newest-first for authorized stakeholders."""
+    reports = technical_check_service.list_technical_check_reports_for_manuscript(
+        db,
+        manuscript_id=manuscript_id,
+        current_user=current_user,
+        version_number=version_number,
+    )
+    return [technical_check_service.serialize_technical_check_report(r) for r in reports]
+
+
+@router.get(
+    "/{manuscript_id}/recommended-editors",
+    response_model=list[CandidateRecommendationItem],
+    summary="Recommend ranked Handling Editors for a manuscript (Chief Editor or System Admin)",
+)
+def recommend_editors(
+    manuscript_id: int,
+    include_conflicted: bool = Query(
+        default=False,
+        description="Include conflicted, unavailable, or quota-exhausted candidates with explicit disqualification reasons.",
+    ),
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> list[CandidateRecommendationItem]:
+    """Rank active journal Handling Editors using TF-IDF similarity, workload/quotas, reliability, and 3-rule COI."""
+    return matching_service.recommend_editors_for_manuscript(
+        db,
+        manuscript_id=manuscript_id,
+        current_user=current_user,
+        include_conflicted=include_conflicted,
+    )
+
+
+@router.get(
+    "/{manuscript_id}/recommended-reviewers",
+    response_model=list[CandidateRecommendationItem],
+    summary="Recommend ranked Reviewers for a manuscript (Handling Editor, Chief Editor, or System Admin)",
+)
+def recommend_reviewers(
+    manuscript_id: int,
+    include_conflicted: bool = Query(
+        default=False,
+        description="Include conflicted, unavailable, or quota-exhausted candidates with explicit disqualification reasons.",
+    ),
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> list[CandidateRecommendationItem]:
+    """Rank active journal Reviewers using TF-IDF similarity, workload/quotas, reliability, and 3-rule COI."""
+    return matching_service.recommend_reviewers_for_manuscript(
+        db,
+        manuscript_id=manuscript_id,
+        current_user=current_user,
+        include_conflicted=include_conflicted,
+    )

@@ -22,7 +22,7 @@ flowchart TD
 ```
 
 - **API / Router Layer (`app/api/v1/`, `app/api/deps.py`, `app/schemas/`):** Handles HTTP routing, request validation (including ISO 7064 ORCID normalization), pagination, Bearer JWT extraction, per-journal and cross-journal RBAC dependencies (`get_current_user`, `require_system_admin`, `require_chief_editor_or_admin`, `require_journal_roles`), adapter dependency factories (`get_storage_adapter`, `get_email_adapter`, `get_plagiarism_provider`, `get_metadata_extractor`, `get_orcid_client`), and structured JSON error envelopes. Never contains raw business rules. Application startup (`app/main.py` + `app/core/config.py`) also enforces a fail-fast production JWT secret guard when `ENVIRONMENT=production`.
-- **Service Layer (`app/services/`):** Owns all business invariants — centralized state-machine transitions (`workflow_service.py`), active-user guards and minimal-projection directory search (`user_service.py`, `journal_service.py`), hard PDF Preflight Validation (`invalid_pdf_structure` / `unextractable_pdf_text`), stateless metadata extraction and non-destructive draft auto-fill (`manuscript_service.py`), ORCID lookup validation (`orcid_service.py`), editorial Self-COI recusal (`is_manuscript_author_or_coauthor` + `has_editorial_access`), round-scoped reviewer version access, role- and anonymity-aware DTO/filename projection (`manuscript_service.py`, `review_service.py`, `workflow_service.py`), review invitation cancellation, conflict-of-interest checks, acceptance quality gates including `min_reviewers` and `require_plagiarism_check` (`decision_service.py`), local plagiarism corpus construction and multi-tenant privacy enforcement (`plagiarism_service.py`), and COI-filtered workflow notifications, 15-template safe rendering, and email audit persistence (`notification_service.py`, `email_templates.py`).
+- **Service Layer (`app/services/`):** Owns all business invariants — centralized state-machine transitions (`workflow_service.py`), active-user guards and minimal-projection directory search (`user_service.py`, `journal_service.py`), hard PDF Preflight Validation (`invalid_pdf_structure` / `unextractable_pdf_text`), stateless metadata extraction and non-destructive draft auto-fill (`manuscript_service.py`), ORCID lookup validation (`orcid_service.py`), automated technical/structure/double-anonymous leak screening and `require_technical_check_pass` pre-review gate (`technical_check_service.py`, `workflow_service.py`), pure-Python TF-IDF journal/editor/reviewer auto-matching with quotas, availability, reliability metrics, and deterministic 3-rule COI (`matching_service.py`), editorial Self-COI recusal (`is_manuscript_author_or_coauthor` + `has_editorial_access`), round-scoped reviewer version access, role- and anonymity-aware DTO/filename projection (`manuscript_service.py`, `review_service.py`, `workflow_service.py`), review invitation cancellation, acceptance quality gates including `min_reviewers` and `require_plagiarism_check` (`decision_service.py`), local plagiarism corpus construction and multi-tenant privacy enforcement (`plagiarism_service.py`), and COI-filtered workflow notifications, 15-template safe rendering, and email audit persistence (`notification_service.py`, `email_templates.py`).
 - **Data / ORM Layer (`app/models/`, `alembic/versions/`):** Declarative SQLAlchemy 2.0 models with explicit foreign keys, unique constraints, check constraints, and portable Alembic migrations.
 - **Adapter Layer (`app/adapters/`):** Abstract interfaces with zero-cost local defaults (`LocalFilesystemStorageAdapter`, `DatabaseEmailAdapter` + optional `SmtpEmailAdapter`, `LocalPlagiarismProvider` and `LocalDocumentMetadataExtractor` backed by the reusable stdlib `similarity.py` core, and `OrcidClient` with offline-safe fallback) cleanly overridable in `pytest` via FastAPI dependency overrides.
 
@@ -30,7 +30,7 @@ flowchart TD
 
 ## 2. Entity-Relationship Diagram (ERD)
 
-Matches the live Alembic schema through revision `0008_create_plagiarism_reports`:
+Matches the live Alembic schema through revision `0009_add_quotas_availability_and_technical_checks`:
 
 ```mermaid
 erDiagram
@@ -43,6 +43,10 @@ erDiagram
         string orcid
         json expertise_keywords
         int max_active_reviews
+        int max_active_edits
+        int annual_edit_quota
+        int annual_review_quota
+        bool is_available
         bool is_system_admin
         bool is_active
     }
@@ -66,6 +70,7 @@ erDiagram
         int min_reviewers
         bool require_desk_review
         bool require_plagiarism_check
+        bool require_technical_check_pass
         int desk_review_sla_days
         int review_sla_days
         int decision_sla_days
@@ -216,6 +221,16 @@ erDiagram
         datetime created_at
     }
 
+    technical_check_reports {
+        int id PK
+        int manuscript_id FK
+        int manuscript_version_id FK
+        int version_number
+        string status
+        text checks_json
+        datetime created_at
+    }
+
     journals ||--|| journal_workflow_configs : "has config"
     journals ||--o{ journal_memberships : "has members"
     journals ||--o{ journal_email_templates : "customizes templates"
@@ -234,6 +249,8 @@ erDiagram
     manuscripts ||--o{ plagiarism_reports : "has similarity reports"
     manuscript_versions ||--o{ plagiarism_reports : "screened by"
     users ||--o{ plagiarism_reports : "checked by"
+    manuscripts ||--o{ technical_check_reports : "has technical checks"
+    manuscript_versions ||--o{ technical_check_reports : "validated by"
 ```
 
 ---
@@ -252,7 +269,7 @@ stateDiagram-v2
     submitted --> under_review : editor advances (only if require_desk_review=false)
     submitted --> withdrawn : author withdraws
 
-    desk_review --> under_review : editor advances (sets round=1)
+    desk_review --> under_review : editor advances (technical check gate if enabled or Chief override; sets round=1)
     desk_review --> rejected : editor desk-rejects (rationale required)
     desk_review --> withdrawn : author withdraws
 

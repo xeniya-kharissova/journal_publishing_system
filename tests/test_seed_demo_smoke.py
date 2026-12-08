@@ -24,9 +24,9 @@ def test_seed_demo_is_idempotent_and_populates_all_stages(
     second = seed_demo_data(db_session, storage_adapter)
 
     assert first == second
-    assert first.users == 10
+    assert first.users == 13
     assert first.journals == 2
-    assert first.memberships == 10
+    assert first.memberships == 13
     assert first.manuscripts == 5
     assert first.versions == 5
     assert first.invitations == 5
@@ -60,7 +60,7 @@ def test_seeded_demo_users_authenticate_and_use_core_endpoints(
     # Admin inspects platform users
     users_resp = client.get("/api/v1/admin/users", headers=admin_headers)
     assert users_resp.status_code == 200
-    assert users_resp.json()["total"] == 10
+    assert users_resp.json()["total"] == 13
 
     # Chief Editor views full editorial queue (excludes drafts)
     queue_resp = client.get(
@@ -128,3 +128,14 @@ def test_seeded_demo_users_authenticate_and_use_core_endpoints(
     author2_ms = client.get("/api/v1/manuscripts", headers=author2_headers)
     assert author2_ms.status_code == 200
     assert author2_ms.json()["items"][0]["status"] == "accepted"
+
+    # Seeded COI demo scenarios: shared_affiliation and prior_coauthorship surfaced on JCS submitted manuscript
+    sub_id = ms_by_status["submitted"]["id"]
+    rec_rev = client.get(
+        f"/api/v1/manuscripts/{sub_id}/recommended-reviewers?include_conflicted=true",
+        headers=chief_headers,
+    )
+    assert rec_rev.status_code == 200
+    rec_by_email = {item["email"]: item for item in rec_rev.json()}
+    assert "shared_affiliation" in rec_by_email["reviewer.coi.aff@uni-delta.edu"]["coi_flags"]
+    assert "prior_coauthorship" in rec_by_email["reviewer.coi.coauthor@uni-zeta.edu"]["coi_flags"]

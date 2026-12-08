@@ -19,11 +19,12 @@ from app.schemas.journal import (
     JournalWorkflowConfigUpdateRequest,
 )
 from app.schemas.manuscript import ManuscriptResponse
+from app.schemas.matching import JournalRecommendationItem, JournalRecommendationRequest
 from app.schemas.notification import (
     JournalEmailTemplateResponse,
     JournalEmailTemplateUpsertRequest,
 )
-from app.services import journal_service, notification_service, workflow_service
+from app.services import journal_service, matching_service, notification_service, workflow_service
 
 router = APIRouter(prefix="/journals", tags=["Journals & RBAC"])
 
@@ -56,6 +57,19 @@ def list_journals(
         total=total,
         items=[JournalResponse.model_validate(j) for j in items],
     )
+
+
+@router.post(
+    "/recommend",
+    response_model=list[JournalRecommendationItem],
+    summary="Recommend matching scholarly journals for a manuscript draft (AI TF-IDF matching)",
+)
+def recommend_journals(
+    payload: JournalRecommendationRequest,
+    db: Session = Depends(get_db),
+) -> list[JournalRecommendationItem]:
+    """Rank active journals by deterministic TF-IDF cosine similarity and scope keyword overlap."""
+    return matching_service.recommend_journals(db, payload=payload)
 
 
 @router.get(

@@ -38,6 +38,7 @@ class JournalWorkflowConfigResponse(BaseModel):
     min_reviewers: int
     require_desk_review: bool
     require_plagiarism_check: bool
+    require_technical_check_pass: bool
     desk_review_sla_days: int
     review_sla_days: int
     decision_sla_days: int
@@ -53,6 +54,7 @@ class JournalWorkflowConfigUpdateRequest(BaseModel):
     min_reviewers: int | None = Field(default=None, ge=1, le=20)
     require_desk_review: bool | None = None
     require_plagiarism_check: bool | None = None
+    require_technical_check_pass: bool | None = None
     desk_review_sla_days: int | None = Field(default=None, ge=1, le=365)
     review_sla_days: int | None = Field(default=None, ge=1, le=365)
     decision_sla_days: int | None = Field(default=None, ge=1, le=365)

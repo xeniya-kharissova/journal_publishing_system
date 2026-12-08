@@ -4,7 +4,8 @@ from fastapi import APIRouter, Depends, status
 from sqlalchemy.orm import Session
 
 from app.adapters.email import EmailAdapter
-from app.api.deps import get_current_user, get_email_adapter
+from app.adapters.storage import StorageAdapter
+from app.api.deps import get_current_user, get_email_adapter, get_storage_adapter
 from app.core.database import get_db
 from app.models.user import User
 from app.schemas.decision import (
@@ -71,6 +72,7 @@ def resubmit_revised_manuscript(
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
     email_adapter: EmailAdapter = Depends(get_email_adapter),
+    storage: StorageAdapter = Depends(get_storage_adapter),
 ) -> ManuscriptResponse:
     """Transition a revision_requested manuscript with a newly uploaded PDF back to under_review."""
     manuscript = decision_service.resubmit_revised_manuscript(
@@ -79,5 +81,6 @@ def resubmit_revised_manuscript(
         current_user=current_user,
         note=payload.note if payload else None,
         email_adapter=email_adapter,
+        storage=storage,
     )
     return ManuscriptResponse.model_validate(manuscript)

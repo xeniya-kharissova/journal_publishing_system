@@ -6,6 +6,7 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.adapters.email import EmailAdapter
+from app.adapters.storage import StorageAdapter
 from app.core.errors import BadRequestError, ConflictError, ForbiddenError
 from app.models.decision import EditorialDecision, EditorialDecisionType
 from app.models.journal import JournalWorkflowConfig
@@ -20,6 +21,7 @@ from app.services import (
     notification_service,
     plagiarism_service,
     review_service,
+    technical_check_service,
     workflow_service,
 )
 
@@ -267,6 +269,7 @@ def resubmit_revised_manuscript(
     current_user: User,
     note: str | None = None,
     email_adapter: EmailAdapter | None = None,
+    storage: StorageAdapter | None = None,
 ) -> Manuscript:
     """Resubmit a revised manuscript after uploading a newer PDF version, starting the next review round."""
     manuscript = manuscript_service.get_manuscript_or_404(db, manuscript_id)
@@ -314,6 +317,12 @@ def resubmit_revised_manuscript(
         to_status=ManuscriptStatus.UNDER_REVIEW,
         actor=current_user,
         note=note or f"Author resubmitted revised version v{manuscript.current_version_number}.",
+    )
+    technical_check_service.run_technical_check_for_manuscript(
+        db,
+        manuscript=manuscript,
+        storage=storage,
+        commit=False,
     )
     db.commit()
     refreshed = manuscript_service.get_manuscript_or_404(db, manuscript.id)

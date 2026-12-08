@@ -50,9 +50,9 @@ Every `4xx` and `5xx` response returns the same JSON envelope:
 | --- | --- | --- |
 | `400` | `bad_request`, `user_inactive`, `invalid_search_query`, `conflicting_queue_filters`, `invalid_reviewer`, `revised_version_required`, `manuscript_version_required`, `abstract_required_for_submission`, `invalid_email_template_event_type` | Business precondition failed on input |
 | `401` | `unauthorized`, `invalid_credentials`, `invalid_token` | Missing, expired, or invalid JWT |
-| `403` | `forbidden`, `journal_role_required`, `chief_editor_or_admin_required`, `quality_gate_override_forbidden`, `manuscript_access_forbidden`, `manuscript_version_access_forbidden`, `notification_access_forbidden`, `plagiarism_access_forbidden` | Authenticated user lacks required role, ownership, or round-scoped access (or is recused due to Self-COI) |
+| `403` | `forbidden`, `journal_role_required`, `chief_editor_or_admin_required`, `chief_editor_required`, `quality_gate_override_forbidden`, `manuscript_access_forbidden`, `manuscript_version_access_forbidden`, `notification_access_forbidden`, `plagiarism_access_forbidden`, `technical_checks_access_forbidden` | Authenticated user lacks required role, ownership, or round-scoped access (or is recused due to Self-COI) |
 | `404` | `not_found`, `manuscript_not_found`, `manuscript_version_not_found`, `journal_not_found`, `notification_not_found`, `plagiarism_report_not_found` | Resource does not exist |
-| `409` | `conflict`, `invalid_status_transition`, `editor_conflict_of_interest`, `reviewer_conflict_of_interest`, `duplicate_review_invitation`, `invitation_not_cancellable`, `quality_gate_not_met` | State conflict, duplicate, COI, or quality gate failure |
+| `409` | `conflict`, `invalid_status_transition`, `editor_conflict_of_interest`, `reviewer_conflict_of_interest`, `duplicate_review_invitation`, `invitation_not_cancellable`, `quality_gate_not_met`, `technical_check_failed` | State conflict, duplicate, COI, or quality gate failure |
 | `413` | `file_too_large` | Uploaded PDF exceeds `MAX_UPLOAD_SIZE_BYTES` (20 MB) |
 | `415` | `invalid_file_type` | Uploaded file is not `application/pdf` |
 | `422` | `validation_error`, `invalid_pdf_structure`, `unextractable_pdf_text`, `invalid_orcid` | Pydantic request schema validation failed, PDF Preflight Validation rejected a corrupted/image-only PDF, or an ORCID iD failed ISO 7064 checksum validation |
@@ -100,7 +100,7 @@ Collection endpoints accept `page` (1-based, default `1`) and `page_size` (`1..1
 
 | Endpoint Group | Public | Author (Owner) | Reviewer (Accepted) | Handling Editor (Assigned) | Chief Editor (Journal) | System Admin |
 | --- | :---: | :---: | :---: | :---: | :---: | :---: |
-| `GET /journals`, `GET /journals/{id}` | Yes | Yes | Yes | Yes | Yes | Yes |
+| `GET /journals`, `GET /journals/{id}`, `POST /journals/recommend` | Yes | Yes | Yes | Yes | Yes | Yes |
 | `GET /users/me`, `PATCH /users/me`, `GET /users/me/journal-roles` | No | Yes (own) | Yes (own) | Yes (own) | Yes (own) | Yes (own) |
 | `GET /users/search?q=...` | No | No | No | No | Yes (active journal) | Yes |
 | `POST/PATCH /journals`, `GET /admin/journals`, `GET/PATCH /admin/users` | No | No | No | No | No | Yes |
@@ -123,6 +123,9 @@ Collection endpoints accept `page` (1-based, default `1`) and `page_size` (`1..1
 | `GET /admin/email-logs` | No | No | No | No | No | Yes |
 | `GET/PUT /journals/{id}/email-templates` | No | No | No | No | Yes | Yes |
 | `POST /manuscripts/{id}/versions/{v}/plagiarism-checks`, `GET /manuscripts/{id}/plagiarism-reports`, `GET /plagiarism-reports/{id}` | No | No | No | Yes (non-COI) | Yes (non-COI) | Yes |
+| `GET /manuscripts/{id}/technical-checks` | No | Yes | No | Yes (non-COI) | Yes (non-COI) | Yes |
+| `GET /manuscripts/{id}/recommended-editors` | No | No | No | No | Yes (non-COI) | Yes |
+| `GET /manuscripts/{id}/recommended-reviewers` | No | No | No | Yes (non-COI) | Yes (non-COI) | Yes |
 
 ### Additional Integration Contracts (Sprint 2 P0)
 
@@ -184,6 +187,31 @@ Collection endpoints accept `page` (1-based, default `1`) and `page_size` (`1..1
 - **ORCID ISO 7064 Validation & Lookup (`GET /api/v1/orcid/{orcid}`):**
   - `PATCH /api/v1/users/me` (`orcid`) and `POST/PATCH /api/v1/manuscripts` (`co_authors[*].orcid`) normalize valid ORCID identifiers (including `https://orcid.org/...` URLs and check digit `X`) to canonical `XXXX-XXXX-XXXX-XXXX` format and reject invalid formats/checksums with `422 validation_error`.
   - `GET /api/v1/orcid/{orcid}` (authenticated via `get_current_user`, injected `OrcidLookupAdapter` via `app/api/deps.py`) validates the ISO 7064 Mod 11-2 checksum (`422 invalid_orcid` if invalid) and returns `{orcid, profile_url, verified_online, name, given_name, family_name, credit_name, affiliation, affiliations, keywords}` with graceful offline-safe fallback when `ORCID_LOOKUP_ENABLED=false` or upstream lookup fails.
+
+### Auto-Matching Engine, Quotas, 3-Rule COI & Technical Checks (10a)
+
+- **User Quotas & Availability (`GET/PATCH /api/v1/users/me`, `GET/PATCH /api/v1/admin/users/{user_id}`):**
+  - User profiles expose `max_active_edits` (default `10`), `annual_edit_quota` (default `50`), `annual_review_quota` (default `24`), and `is_available` (default `true`) alongside `max_active_reviews` (default `5`), enforcing positive bounds on quota updates while keeping defaults backwards-compatible.
+- **AI-Powered Journal Recommendation (`POST /api/v1/journals/recommend`):**
+  - Open to authenticated users and public pre-submission authors. Accepts `{title, abstract, keywords?}` and ranks active journals using deterministic pure-Python TF-IDF cosine similarity (`app/adapters/similarity.py`) blended with scope keyword overlap, returning `[{journal_id, slug, title, similarity_percent, matched_keywords, explanation}]` ordered by `similarity_percent` descending.
+- **Deterministic 3-Rule COI Engine & Ranked Editor/Reviewer Recommendations:**
+  - Evaluates three hard conflicts for every candidate against the target manuscript:
+    1. `self_author_or_coauthor`: candidate is the submitter or a co-author (`user_id` or case-insensitive `email`).
+    2. `shared_affiliation`: normalized case-insensitive institutional affiliation matches any manuscript author's affiliation.
+    3. `prior_coauthorship`: candidate previously co-authored another manuscript on the platform with the submitter or any co-author.
+  - `GET /api/v1/manuscripts/{manuscript_id}/recommended-editors?include_conflicted=false` (non-COI journal Chief Editor or System Admin; `403 chief_editor_required` otherwise) ranks active journal `handling_editor` candidates using TF-IDF similarity (`expertise_keywords` + past handled/authored manuscripts), active load (`active_load / max_active_load`), annual quota remaining (`quota_remaining`), `is_available`, historical reliability (`avg_response_days`, `completion_rate`), and COI flags.
+  - `GET /api/v1/manuscripts/{manuscript_id}/recommended-reviewers?include_conflicted=false` (assigned Handling Editor, non-COI Chief Editor, or System Admin; `403 editorial_permission_required` otherwise) ranks active journal `reviewer` candidates using the same transparent breakdown (`topic_similarity_score`, `workload_score`, `quota_remaining`, `final_score`, `matched_keywords`, `explanation`, `avg_response_days`, `completion_rate`, `coi_flags`, `disqualification_reasons`).
+  - Conflicted, unavailable, or capacity/quota-exhausted candidates are excluded by default (`include_conflicted=false`) and surfaced with `is_eligible=false` plus explicit `coi_flags` and `disqualification_reasons` when `include_conflicted=true`.
+- **Automated Technical Check & Double-Anonymous Leak Check (`GET /api/v1/manuscripts/{manuscript_id}/technical-checks`):**
+  - Automatically runs on `POST /api/v1/manuscripts/{id}/submit` and `POST /api/v1/manuscripts/{id}/resubmit` (strictly non-blocking on submit), persisting a `TechnicalCheckReport` (`status: passed | failed`, structured per-rule `checks`) covering:
+    1. `minimum_word_count`: latest PDF extractable text `>= 100` words.
+    2. `scholarly_structure`: recognizable `Abstract`, `Introduction`/body, and `References`/`Bibliography` sections.
+    3. `metadata_completeness`: non-empty `title`, `abstract`, and `>= 1` keyword.
+    4. `corresponding_author`: at least one co-author marked `is_corresponding=true`.
+    5. `orcid_validity`: every supplied co-author ORCID passes ISO 7064 Mod 11-2 validation.
+    6. `double_anonymous_leak_check` (active when `anonymity_mode == "double_anonymous"`): checks PDF `/Author` and `/Creator` properties for author names/emails, checks exact author/co-author emails anywhere in `extracted_text`, and checks full names (`First Last`) or word-boundary surnames strictly within the leading header zone (first `1500` characters, truncated before `References`) to avoid false positives on citations or body terms.
+  - Visible to the submitting author, assigned Handling Editor, non-COI Chief Editor, and System Admin (`403 technical_checks_access_forbidden` to others).
+  - **Pre-Review Quality Gate (`require_technical_check_pass`):** Configurable via `GET/PATCH /api/v1/journals/{journal_id}/workflow-config` (default `false`). When enabled (`true`), `POST /api/v1/manuscripts/{id}/advance-to-review` blocks with `409 Conflict` (`code: "technical_check_failed"`) unless the latest version's technical check passed or a non-COI Chief Editor / System Admin supplies an audited `override_reason` (`403 quality_gate_override_forbidden` for Handling Editors).
 
 ---
 

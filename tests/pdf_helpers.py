@@ -14,9 +14,11 @@ def build_searchable_pdf(
     text: str,
     *,
     title_metadata: str | None = None,
+    author_metadata: str | None = None,
+    creator_metadata: str | None = None,
     wrap_width: int = 92,
 ) -> bytes:
-    """Create a valid single-page searchable PDF preserving logical lines and optional /Title metadata."""
+    """Create a valid single-page searchable PDF preserving logical lines and optional metadata."""
     logical_lines: list[str] = []
     for raw_line in text.replace("\r\n", "\n").split("\n"):
         stripped = raw_line.strip()
@@ -59,11 +61,19 @@ def build_searchable_pdf(
         ),
     ]
 
-    info_ref = ""
+    info_entries: list[str] = []
     if title_metadata is not None:
-        escaped_title = _escape_pdf_text(title_metadata)
+        info_entries.append(f"/Title ({_escape_pdf_text(title_metadata)})")
+    if author_metadata is not None:
+        info_entries.append(f"/Author ({_escape_pdf_text(author_metadata)})")
+    if creator_metadata is not None:
+        info_entries.append(f"/Creator ({_escape_pdf_text(creator_metadata)})")
+
+    info_ref = ""
+    if info_entries:
+        joined = " ".join(info_entries)
         objects.append(
-            f"6 0 obj\n<< /Title ({escaped_title}) >>\nendobj\n".encode("latin-1", errors="replace")
+            f"6 0 obj\n<< {joined} >>\nendobj\n".encode("latin-1", errors="replace")
         )
         info_ref = " /Info 6 0 R"
 

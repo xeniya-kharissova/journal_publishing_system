@@ -5,7 +5,7 @@ from sqlalchemy.orm import Session
 
 from app.core.errors import BadRequestError, NotFoundError
 from app.models.user import User
-from app.schemas.user import UserProfileUpdateRequest
+from app.schemas.user import AdminUserStatusUpdateRequest, UserProfileUpdateRequest
 
 
 def update_own_profile(
@@ -48,6 +48,21 @@ def update_own_profile(
                 code="invalid_max_active_reviews",
             )
         user.max_active_reviews = payload.max_active_reviews
+
+    for quota_field in (
+        "max_active_edits",
+        "annual_edit_quota",
+        "annual_review_quota",
+        "is_available",
+    ):
+        if quota_field in provided:
+            value = getattr(payload, quota_field)
+            if value is None:
+                raise BadRequestError(
+                    f"{quota_field} cannot be null.",
+                    code=f"invalid_{quota_field}",
+                )
+            setattr(user, quota_field, value)
 
     db.add(user)
     db.commit()
@@ -117,6 +132,49 @@ def set_user_active_status(
         )
 
     user.is_active = is_active
+    db.add(user)
+    db.commit()
+    db.refresh(user)
+    return user
+
+
+def update_user_by_admin(
+    db: Session,
+    *,
+    target_user_id: int,
+    payload: AdminUserStatusUpdateRequest,
+    acting_admin: User,
+) -> User:
+    """Update active status, workload quotas, or availability for a user as System Admin."""
+    user = get_user_by_id(db, target_user_id)
+    provided = payload.model_fields_set
+
+    if "is_active" in provided:
+        if payload.is_active is None:
+            raise BadRequestError("is_active cannot be null.", code="invalid_is_active")
+        if user.id == acting_admin.id and not payload.is_active:
+            raise BadRequestError(
+                "System administrators cannot deactivate their own account.",
+                code="cannot_deactivate_self",
+            )
+        user.is_active = payload.is_active
+
+    for field_name in (
+        "max_active_reviews",
+        "max_active_edits",
+        "annual_edit_quota",
+        "annual_review_quota",
+        "is_available",
+    ):
+        if field_name in provided:
+            value = getattr(payload, field_name)
+            if value is None:
+                raise BadRequestError(
+                    f"{field_name} cannot be null.",
+                    code=f"invalid_{field_name}",
+                )
+            setattr(user, field_name, value)
+
     db.add(user)
     db.commit()
     db.refresh(user)

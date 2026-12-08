@@ -21,6 +21,10 @@ class UserProfileResponse(BaseModel):
     orcid: str | None
     expertise_keywords: list[str]
     max_active_reviews: int
+    max_active_edits: int
+    annual_edit_quota: int
+    annual_review_quota: int
+    is_available: bool
     is_system_admin: bool
     is_active: bool
     created_at: datetime
@@ -36,6 +40,10 @@ class UserProfileUpdateRequest(BaseModel):
     orcid: str | None = Field(default=None, max_length=64)
     expertise_keywords: list[str] | None = Field(default=None, max_length=50)
     max_active_reviews: int | None = Field(default=None, ge=0, le=50)
+    max_active_edits: int | None = Field(default=None, ge=1, le=200)
+    annual_edit_quota: int | None = Field(default=None, ge=1, le=1000)
+    annual_review_quota: int | None = Field(default=None, ge=1, le=500)
+    is_available: bool | None = None
 
     @field_validator("orcid")
     @classmethod
@@ -61,9 +69,14 @@ class UserProfileUpdateRequest(BaseModel):
 
 
 class AdminUserStatusUpdateRequest(BaseModel):
-    """Payload for System Admin account activation/deactivation."""
+    """Payload for System Admin account status, quota, and availability updates."""
 
-    is_active: bool
+    is_active: bool | None = None
+    max_active_reviews: int | None = Field(default=None, ge=0, le=50)
+    max_active_edits: int | None = Field(default=None, ge=1, le=200)
+    annual_edit_quota: int | None = Field(default=None, ge=1, le=1000)
+    annual_review_quota: int | None = Field(default=None, ge=1, le=500)
+    is_available: bool | None = None
 
 
 class UserJournalRoleResponse(BaseModel):

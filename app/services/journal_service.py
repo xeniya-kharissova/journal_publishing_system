@@ -224,6 +224,7 @@ def update_workflow_config(
         "min_reviewers",
         "require_desk_review",
         "require_plagiarism_check",
+        "require_technical_check_pass",
         "desk_review_sla_days",
         "review_sla_days",
         "decision_sla_days",

@@ -248,6 +248,24 @@ class WorkflowNoteRequest(BaseModel):
         return stripped or None
 
 
+class AdvanceToReviewRequest(WorkflowNoteRequest):
+    """Optional note and Chief Editor override reason when advancing a manuscript to peer review."""
+
+    override_reason: str | None = Field(
+        default=None,
+        max_length=4000,
+        description="Chief Editor / System Admin justification when overriding a failed technical check gate.",
+    )
+
+    @field_validator("override_reason")
+    @classmethod
+    def _clean_override_reason(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        stripped = value.strip()
+        return stripped or None
+
+
 class DeskRejectRequest(BaseModel):
     """Required documented rationale for desk-rejecting a manuscript."""
 

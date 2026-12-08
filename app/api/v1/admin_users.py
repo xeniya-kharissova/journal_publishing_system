@@ -63,7 +63,7 @@ def get_user(
 @router.patch(
     "/{user_id}",
     response_model=UserProfileResponse,
-    summary="Activate or deactivate a user account",
+    summary="Update a user's active status, workload quotas, or availability",
 )
 def update_user_status(
     user_id: int,
@@ -71,11 +71,11 @@ def update_user_status(
     admin: User = Depends(require_system_admin),
     db: Session = Depends(get_db),
 ) -> UserProfileResponse:
-    """Set the active status of a target user account."""
-    user = user_service.set_user_active_status(
+    """Update active status, editorial/review quotas, or availability for a target user account."""
+    user = user_service.update_user_by_admin(
         db,
         target_user_id=user_id,
-        is_active=payload.is_active,
+        payload=payload,
         acting_admin=admin,
     )
     return UserProfileResponse.model_validate(user)
