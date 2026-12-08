@@ -432,6 +432,11 @@ def list_technical_check_reports_for_manuscript(
             manuscript=manuscript,
             user=current_user,
         )
+        or manuscript_service.has_pending_editor_invitation(
+            db,
+            manuscript=manuscript,
+            user=current_user,
+        )
     )
     if not is_authorized:
         raise ForbiddenError(

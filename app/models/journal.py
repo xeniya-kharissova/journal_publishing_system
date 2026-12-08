@@ -154,6 +154,36 @@ class JournalWorkflowConfig(Base):
         default=False,
         server_default=false(),
     )
+    auto_assign_editor: Mapped[bool] = mapped_column(
+        Boolean,
+        nullable=False,
+        default=True,
+        server_default=true(),
+    )
+    auto_invite_reviewers: Mapped[bool] = mapped_column(
+        Boolean,
+        nullable=False,
+        default=True,
+        server_default=true(),
+    )
+    auto_run_plagiarism_on_submit: Mapped[bool] = mapped_column(
+        Boolean,
+        nullable=False,
+        default=True,
+        server_default=true(),
+    )
+    editor_invitation_sla_days: Mapped[int] = mapped_column(
+        Integer,
+        nullable=False,
+        default=7,
+        server_default="7",
+    )
+    reviewer_invitation_response_days: Mapped[int] = mapped_column(
+        Integer,
+        nullable=False,
+        default=7,
+        server_default="7",
+    )
     desk_review_sla_days: Mapped[int] = mapped_column(
         Integer,
         nullable=False,

@@ -29,6 +29,7 @@ def test_seed_demo_is_idempotent_and_populates_all_stages(
     assert first.memberships == 13
     assert first.manuscripts == 5
     assert first.versions == 5
+    assert first.editor_invitations == 1
     assert first.invitations == 5
     assert first.reviews == 4
     assert first.decisions == 2
@@ -139,3 +140,10 @@ def test_seeded_demo_users_authenticate_and_use_core_endpoints(
     rec_by_email = {item["email"]: item for item in rec_rev.json()}
     assert "shared_affiliation" in rec_by_email["reviewer.coi.aff@uni-delta.edu"]["coi_flags"]
     assert "prior_coauthorship" in rec_by_email["reviewer.coi.coauthor@uni-zeta.edu"]["coi_flags"]
+
+    # Seeded automated pending EditorInvitation is visible to editor.cs with flat preview fields
+    ed_invs = client.get("/api/v1/editor-invitations/me?status=pending", headers=editor_headers)
+    assert ed_invs.status_code == 200
+    assert ed_invs.json()["total"] == 1
+    assert ed_invs.json()["items"][0]["manuscript_id"] == sub_id
+    assert ed_invs.json()["items"][0]["is_automated"] is True

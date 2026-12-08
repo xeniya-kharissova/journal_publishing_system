@@ -2,6 +2,7 @@
 
 from app.core.database import Base
 from app.models.decision import EditorialDecision, EditorialDecisionType
+from app.models.editor_invitation import EditorInvitation, EditorInvitationStatus
 from app.models.journal import (
     AnonymityMode,
     Journal,
@@ -43,6 +44,8 @@ __all__ = [
     "Base",
     "EditorialDecision",
     "EditorialDecisionType",
+    "EditorInvitation",
+    "EditorInvitationStatus",
     "EmailLog",
     "EmailLogStatus",
     "EmailProvider",

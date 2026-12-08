@@ -1,6 +1,6 @@
 """Business logic for in-app notifications, email dispatch, audit logs, and per-journal templates."""
 
-from collections.abc import Iterable, Mapping
+from collections.abc import Iterable, Mapping, Sequence
 from datetime import UTC, datetime
 import logging
 from typing import Any
@@ -11,6 +11,7 @@ from sqlalchemy.orm import Session
 from app.adapters.email import DatabaseEmailAdapter, EmailAdapter, EmailDispatchResult
 from app.core.errors import BadRequestError, ForbiddenError, NotFoundError
 from app.models.decision import EditorialDecision
+from app.models.editor_invitation import EditorInvitation, EditorInvitationStatus
 from app.models.journal import Journal, JournalMembership, JournalRole
 from app.models.manuscript import Manuscript
 from app.models.notification import (
@@ -21,7 +22,13 @@ from app.models.notification import (
     Notification,
     NotificationEventType,
 )
-from app.models.review import ReviewInvitation, ReviewInvitationStatus
+from app.models.plagiarism import PlagiarismReport
+from app.models.review import (
+    Review,
+    ReviewInvitation,
+    ReviewInvitationStatus,
+    ReviewRecommendation,
+)
 from app.models.user import User
 from app.schemas.notification import (
     JournalEmailTemplateResponse,
@@ -42,7 +49,7 @@ _MAX_EMAIL_SUBJECT_LEN = 500
 
 
 def _resolve_event_type(raw_event_type: str) -> NotificationEventType:
-    """Validate an event type string against the canonical 15-event catalog."""
+    """Validate an event type string against the canonical 17-event catalog."""
     try:
         return NotificationEventType(raw_event_type.strip())
     except ValueError as exc:
@@ -520,6 +527,204 @@ def notify_manuscript_withdrawn(
     )
 
 
+def notify_editor_invited(
+    db: Session,
+    *,
+    invitation: EditorInvitation,
+    email_adapter: EmailAdapter | None = None,
+) -> list[Notification]:
+    """Event 11: editor_invited -> invited Handling Editor."""
+    manuscript = invitation.manuscript
+    editor = invitation.editor or db.get(User, invitation.editor_id)
+    context = _base_manuscript_context(db, manuscript)
+    context["due_at"] = invitation.due_at.strftime("%Y-%m-%d")
+    return dispatch_workflow_event(
+        db,
+        journal_id=manuscript.journal_id,
+        event_type=NotificationEventType.EDITOR_INVITED,
+        recipients=[editor],
+        context=context,
+        entity_type="editor_invitation",
+        entity_id=invitation.id,
+        email_adapter=email_adapter,
+    )
+
+
+def notify_plagiarism_flagged(
+    db: Session,
+    *,
+    manuscript: Manuscript,
+    report: PlagiarismReport,
+    email_adapter: EmailAdapter | None = None,
+) -> list[Notification]:
+    """Event 12: plagiarism_flagged -> COI-filtered Chief Editors + assigned/invited Handling Editor."""
+    recipients: list[User | None] = list(
+        get_coi_filtered_chief_editors(db, manuscript=manuscript)
+    )
+    if manuscript.assigned_editor_id is not None:
+        assigned = db.get(User, manuscript.assigned_editor_id)
+        if (
+            assigned is not None
+            and assigned.is_active
+            and not manuscript_service.is_manuscript_author_or_coauthor(
+                manuscript=manuscript,
+                user=assigned,
+            )
+        ):
+            recipients.append(assigned)
+
+    pending_invited_editors = list(
+        db.scalars(
+            select(User)
+            .join(EditorInvitation, EditorInvitation.editor_id == User.id)
+            .where(
+                EditorInvitation.manuscript_id == manuscript.id,
+                EditorInvitation.status == EditorInvitationStatus.PENDING.value,
+                User.is_active.is_(True),
+            )
+            .order_by(User.id.asc())
+        ).all()
+    )
+    for invited_editor in pending_invited_editors:
+        if not manuscript_service.is_manuscript_author_or_coauthor(
+            manuscript=manuscript,
+            user=invited_editor,
+        ):
+            recipients.append(invited_editor)
+
+    context = _base_manuscript_context(db, manuscript)
+    context["version_number"] = report.version_number
+    context["similarity_score"] = f"{report.similarity_score:.1f}"
+    context["plagiarism_status"] = report.status
+    context["potential_double_submission"] = "yes" if report.potential_double_submission else "no"
+    return dispatch_workflow_event(
+        db,
+        journal_id=manuscript.journal_id,
+        event_type=NotificationEventType.PLAGIARISM_FLAGGED,
+        recipients=recipients,
+        context=context,
+        entity_type="plagiarism_report",
+        entity_id=report.id,
+        email_adapter=email_adapter,
+    )
+
+
+def notify_reviews_quorum_reached(
+    db: Session,
+    *,
+    manuscript: Manuscript,
+    review_round: int,
+    min_reviewers: int,
+    reviews: Sequence[Review],
+    email_adapter: EmailAdapter | None = None,
+) -> list[Notification]:
+    """Event 13: reviews_quorum_reached -> assigned Handling Editor (fallback: COI-filtered Chief Editors)."""
+    if not reviews:
+        return []
+    recipients = get_editorial_recipients(db, manuscript=manuscript)
+    count = len(reviews)
+    avg_orig = sum(r.originality_score for r in reviews) / count
+    avg_meth = sum(r.methodology_score for r in reviews) / count
+    avg_clar = sum(r.clarity_score for r in reviews) / count
+    avg_sign = sum(r.significance_score for r in reviews) / count
+
+    rec_counts = {
+        rec.value: sum(1 for r in reviews if r.recommendation == rec.value)
+        for rec in ReviewRecommendation
+    }
+    recommendations_summary = ", ".join(
+        f"{rec.value}={rec_counts[rec.value]}" for rec in ReviewRecommendation
+    )
+
+    context = _base_manuscript_context(db, manuscript)
+    context["review_round"] = review_round
+    context["completed_reviews"] = count
+    context["min_reviewers"] = min_reviewers
+    context["avg_originality"] = f"{avg_orig:.2f}"
+    context["avg_methodology"] = f"{avg_meth:.2f}"
+    context["avg_clarity"] = f"{avg_clar:.2f}"
+    context["avg_significance"] = f"{avg_sign:.2f}"
+    context["recommendations_summary"] = recommendations_summary
+    return dispatch_workflow_event(
+        db,
+        journal_id=manuscript.journal_id,
+        event_type=NotificationEventType.REVIEWS_QUORUM_REACHED,
+        recipients=recipients,
+        context=context,
+        entity_type="manuscript",
+        entity_id=manuscript.id,
+        email_adapter=email_adapter,
+    )
+
+
+def notify_manual_escalation(
+    db: Session,
+    *,
+    manuscript: Manuscript,
+    recipients: Iterable[User | None],
+    title: str,
+    body: str,
+    email_adapter: EmailAdapter | None = None,
+) -> list[Notification]:
+    """Persist an in-app manual-escalation notification and dispatch an alert email."""
+    target_users = _dedupe_active_users(recipients)
+    if not target_users:
+        return []
+
+    notification_title = title.strip()[:_MAX_NOTIFICATION_TITLE_LEN]
+    email_subject = title.strip()[:_MAX_EMAIL_SUBJECT_LEN]
+    rendered_body = body.strip()
+
+    created: list[Notification] = []
+    for recipient in target_users:
+        notif = Notification(
+            user_id=recipient.id,
+            event_type=NotificationEventType.EDITOR_REMINDER.value,
+            title=notification_title,
+            body=rendered_body,
+            entity_type="manuscript",
+            entity_id=manuscript.id,
+            is_read=False,
+        )
+        db.add(notif)
+        created.append(notif)
+
+    try:
+        db.commit()
+    except Exception:
+        db.rollback()
+        logger.exception(
+            "Failed to persist manual escalation notifications for manuscript_id=%s",
+            manuscript.id,
+        )
+        return []
+
+    adapter = email_adapter if email_adapter is not None else DatabaseEmailAdapter()
+    for recipient in target_users:
+        try:
+            result = adapter.send_email(
+                recipient_email=recipient.email,
+                subject=email_subject,
+                body=rendered_body,
+            )
+        except Exception as exc:
+            logger.warning(
+                "EmailAdapter raised during manual escalation for recipient=%s (non-fatal): %s",
+                recipient.email,
+                exc,
+            )
+            continue
+        _persist_email_audit_log(
+            db,
+            recipient_email=recipient.email,
+            subject=email_subject,
+            body=rendered_body,
+            result=result,
+        )
+
+    return created
+
+
 # ---------------------------------------------------------------------------
 # Notification Inbox API Queries & Mutations
 # ---------------------------------------------------------------------------
@@ -652,7 +857,7 @@ def list_journal_email_templates(
     *,
     journal_id: int,
 ) -> list[JournalEmailTemplateResponse]:
-    """Return all 15 effective templates for a journal, merging DB overrides over built-in defaults."""
+    """Return all 17 effective templates for a journal, merging DB overrides over built-in defaults."""
     journal_service.get_journal_or_404(db, journal_id)
     overrides = {
         row.event_type: row
@@ -679,7 +884,7 @@ def upsert_journal_email_template(
     raw_event_type: str,
     payload: JournalEmailTemplateUpsertRequest,
 ) -> JournalEmailTemplateResponse:
-    """Validate event_type against the 15-template catalog and upsert a per-journal override."""
+    """Validate event_type against the 17-template catalog and upsert a per-journal override."""
     journal_service.get_journal_or_404(db, journal_id)
     event_type = _resolve_event_type(raw_event_type)
     default_tpl = DEFAULT_EMAIL_TEMPLATES[event_type]

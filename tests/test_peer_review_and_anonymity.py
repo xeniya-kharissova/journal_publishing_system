@@ -29,13 +29,19 @@ def _create_journal(
     )
     assert resp.status_code == 201, resp.text
     journal = resp.json()
+    cfg_payload: dict[str, Any] = {
+        "auto_assign_editor": False,
+        "auto_invite_reviewers": False,
+        "auto_run_plagiarism_on_submit": False,
+    }
     if anonymity_mode != "double_anonymous":
-        cfg = client.patch(
-            f"/api/v1/journals/{journal['id']}/workflow-config",
-            headers=admin_headers,
-            json={"anonymity_mode": anonymity_mode},
-        )
-        assert cfg.status_code == 200, cfg.text
+        cfg_payload["anonymity_mode"] = anonymity_mode
+    cfg = client.patch(
+        f"/api/v1/journals/{journal['id']}/workflow-config",
+        headers=admin_headers,
+        json=cfg_payload,
+    )
+    assert cfg.status_code == 200, cfg.text
     return journal
 
 

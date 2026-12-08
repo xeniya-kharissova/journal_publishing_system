@@ -3,8 +3,9 @@
 from fastapi import APIRouter, Depends, Path, Query, status
 from sqlalchemy.orm import Session
 
+from app.adapters.email import EmailAdapter
 from app.adapters.plagiarism import PlagiarismProvider
-from app.api.deps import get_current_user, get_plagiarism_provider
+from app.api.deps import get_current_user, get_email_adapter, get_plagiarism_provider
 from app.core.database import get_db
 from app.models.user import User
 from app.schemas.plagiarism import PlagiarismReportResponse
@@ -29,6 +30,7 @@ def trigger_plagiarism_check(
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
     provider: PlagiarismProvider = Depends(get_plagiarism_provider),
+    email_adapter: EmailAdapter = Depends(get_email_adapter),
 ) -> PlagiarismReportResponse:
     """Analyze manuscript version text against other non-draft manuscripts and persist a report."""
     report = plagiarism_service.run_plagiarism_check(
@@ -37,6 +39,7 @@ def trigger_plagiarism_check(
         version_number=version_number,
         current_user=current_user,
         provider=provider,
+        email_adapter=email_adapter,
     )
     return plagiarism_service.serialize_plagiarism_report(report)
 

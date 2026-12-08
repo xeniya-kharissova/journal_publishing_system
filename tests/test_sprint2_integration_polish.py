@@ -26,7 +26,18 @@ def _create_journal(
         json={"title": title, "slug": slug},
     )
     assert resp.status_code == 201, resp.text
-    return resp.json()
+    journal = resp.json()
+    cfg = client.patch(
+        f"/api/v1/journals/{journal['id']}/workflow-config",
+        headers=admin_headers,
+        json={
+            "auto_assign_editor": False,
+            "auto_invite_reviewers": False,
+            "auto_run_plagiarism_on_submit": False,
+        },
+    )
+    assert cfg.status_code == 200, cfg.text
+    return journal
 
 
 def _assign_role(

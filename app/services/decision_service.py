@@ -6,6 +6,7 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.adapters.email import EmailAdapter
+from app.adapters.plagiarism import PlagiarismProvider
 from app.adapters.storage import StorageAdapter
 from app.core.errors import BadRequestError, ConflictError, ForbiddenError
 from app.models.decision import EditorialDecision, EditorialDecisionType
@@ -270,6 +271,7 @@ def resubmit_revised_manuscript(
     note: str | None = None,
     email_adapter: EmailAdapter | None = None,
     storage: StorageAdapter | None = None,
+    plagiarism_provider: PlagiarismProvider | None = None,
 ) -> Manuscript:
     """Resubmit a revised manuscript after uploading a newer PDF version, starting the next review round."""
     manuscript = manuscript_service.get_manuscript_or_404(db, manuscript_id)
@@ -331,4 +333,20 @@ def resubmit_revised_manuscript(
         manuscript=refreshed,
         email_adapter=email_adapter,
     )
-    return refreshed
+    config = journal_service.get_workflow_config(db, refreshed.journal_id)
+    if config.auto_run_plagiarism_on_submit:
+        plagiarism_service.run_automated_plagiarism_check(
+            db,
+            manuscript=refreshed,
+            version_number=refreshed.current_version_number,
+            provider=plagiarism_provider,
+            email_adapter=email_adapter,
+        )
+    if config.auto_invite_reviewers:
+        review_service.auto_invite_reviewers_for_manuscript(
+            db,
+            manuscript=refreshed,
+            email_adapter=email_adapter,
+            prioritize_previous_round_reviewers=True,
+        )
+    return manuscript_service.get_manuscript_or_404(db, manuscript.id)

@@ -6,6 +6,7 @@ from sqlalchemy import exists, func, or_, select
 from sqlalchemy.orm import Session, selectinload
 
 from app.adapters.email import EmailAdapter
+from app.adapters.plagiarism import PlagiarismProvider
 from app.adapters.storage import StorageAdapter
 from app.core.errors import BadRequestError, ConflictError, ForbiddenError, NotFoundError
 from app.models.journal import JournalMembership, JournalRole, JournalWorkflowConfig
@@ -19,9 +20,11 @@ from app.models.technical_check import TechnicalCheckStatus
 from app.models.user import User
 from app.schemas.manuscript import ManuscriptStatusHistoryResponse
 from app.services import (
+    editor_invitation_service,
     journal_service,
     manuscript_service,
     notification_service,
+    plagiarism_service,
     review_service,
     technical_check_service,
 )
@@ -181,6 +184,7 @@ def submit_manuscript(
     note: str | None = None,
     email_adapter: EmailAdapter | None = None,
     storage: StorageAdapter | None = None,
+    plagiarism_provider: PlagiarismProvider | None = None,
 ) -> Manuscript:
     """Formally submit a draft manuscript once at least one PDF version has been uploaded."""
     manuscript = manuscript_service.get_manuscript_or_404(db, manuscript_id)
@@ -235,7 +239,23 @@ def submit_manuscript(
         manuscript=refreshed,
         email_adapter=email_adapter,
     )
-    return refreshed
+
+    config = journal_service.get_workflow_config(db, refreshed.journal_id)
+    if config.auto_assign_editor:
+        editor_invitation_service.auto_invite_next_editor(
+            db,
+            manuscript=refreshed,
+            email_adapter=email_adapter,
+        )
+    if config.auto_run_plagiarism_on_submit:
+        plagiarism_service.run_automated_plagiarism_check(
+            db,
+            manuscript=refreshed,
+            version_number=refreshed.current_version_number,
+            provider=plagiarism_provider,
+            email_adapter=email_adapter,
+        )
+    return manuscript_service.get_manuscript_or_404(db, manuscript.id)
 
 
 def withdraw_manuscript(
@@ -264,6 +284,10 @@ def withdraw_manuscript(
         note=note,
     )
     review_service.cancel_open_invitations(
+        db,
+        manuscript_id=manuscript.id,
+    )
+    editor_invitation_service.cancel_pending_editor_invitations(
         db,
         manuscript_id=manuscript.id,
     )
@@ -458,6 +482,10 @@ def assign_handling_editor(
 
     manuscript.assigned_editor_id = candidate.id
     manuscript.assigned_editor = candidate
+    editor_invitation_service.cancel_pending_editor_invitations(
+        db,
+        manuscript_id=manuscript.id,
+    )
     db.add(manuscript)
     db.commit()
     refreshed = manuscript_service.get_manuscript_or_404(db, manuscript.id)
@@ -540,6 +568,7 @@ def advance_to_under_review(
     current_user: User,
     note: str | None = None,
     override_reason: str | None = None,
+    email_adapter: EmailAdapter | None = None,
 ) -> Manuscript:
     """Advance a manuscript into under_review (from desk_review, or submitted if desk review is disabled)."""
     manuscript = manuscript_service.get_manuscript_or_404(db, manuscript_id)
@@ -590,4 +619,11 @@ def advance_to_under_review(
         workflow_config=config,
     )
     db.commit()
-    return manuscript_service.get_manuscript_or_404(db, manuscript.id)
+    refreshed = manuscript_service.get_manuscript_or_404(db, manuscript.id)
+    if config.auto_invite_reviewers:
+        review_service.auto_invite_reviewers_for_manuscript(
+            db,
+            manuscript=refreshed,
+            email_adapter=email_adapter,
+        )
+    return refreshed

@@ -94,7 +94,18 @@ def _create_journal(
         },
     )
     assert resp.status_code == 201, resp.text
-    return resp.json()
+    journal = resp.json()
+    cfg = client.patch(
+        f"/api/v1/journals/{journal['id']}/workflow-config",
+        headers=admin_headers,
+        json={
+            "auto_assign_editor": False,
+            "auto_invite_reviewers": False,
+            "auto_run_plagiarism_on_submit": False,
+        },
+    )
+    assert cfg.status_code == 200, cfg.text
+    return journal
 
 
 def _assign_role(
@@ -386,9 +397,15 @@ def test_all_10_workflow_events_emit_notifications_and_captured_emails_with_fall
         },
     )
     assert review_resp.status_code == 201
-    assert [e.recipient_email for e in capture_email_adapter.sent] == [editor["email"]]
+    assert [e.recipient_email for e in capture_email_adapter.sent] == [
+        editor["email"],
+        editor["email"],
+    ]
     ed_notifs = capture_client.get("/api/v1/notifications", headers=editor_headers).json()
-    assert ed_notifs["items"][0]["event_type"] == "review_submitted"
+    assert {n["event_type"] for n in ed_notifs["items"][:2]} == {
+        "review_submitted",
+        "reviews_quorum_reached",
+    }
 
     # --- Event 8: decision_issued -> Submitting Author ---
     capture_email_adapter.sent.clear()
@@ -788,13 +805,13 @@ def test_per_journal_email_templates_catalog_customization_unknown_placeholders_
             == 403
         )
 
-    # GET returns all 15 supported event types (all default initially)
+    # GET returns all 17 supported event types (all default initially)
     list_resp = client.get(f"/api/v1/journals/{j1['id']}/email-templates", headers=chief1_headers)
     assert list_resp.status_code == 200
     templates = list_resp.json()
-    assert len(templates) == 15
+    assert len(templates) == 17
     event_types = {t["event_type"] for t in templates}
-    expected_15 = {
+    expected_17 = {
         "manuscript_submitted",
         "editor_assigned",
         "desk_rejected",
@@ -806,12 +823,14 @@ def test_per_journal_email_templates_catalog_customization_unknown_placeholders_
         "revision_submitted",
         "manuscript_withdrawn",
         "editor_invited",
+        "plagiarism_flagged",
+        "reviews_quorum_reached",
         "editor_reminder",
         "reviewer_reminder",
         "author_revision_reminder",
         "manuscript_published",
     }
-    assert event_types == expected_15
+    assert event_types == expected_17
     assert all(t["customized"] is False and t["is_active"] is True for t in templates)
 
     # System Admin can also inspect templates

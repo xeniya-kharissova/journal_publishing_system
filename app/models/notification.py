@@ -28,7 +28,7 @@ def _utcnow() -> datetime:
 
 
 class NotificationEventType(StrEnum):
-    """Canonical catalog of 15 supported journal workflow notification & email event types."""
+    """Canonical catalog of 17 supported journal workflow notification & email event types."""
 
     # 10 active Sprint 2 editorial workflow events
     MANUSCRIPT_SUBMITTED = "manuscript_submitted"
@@ -42,8 +42,10 @@ class NotificationEventType(StrEnum):
     REVISION_SUBMITTED = "revision_submitted"
     MANUSCRIPT_WITHDRAWN = "manuscript_withdrawn"
 
-    # 5 forward-compatible automation & publishing events (wired in tickets 10b, 10c, 11)
+    # Automation & publishing events (wired in tickets 10b, 10c, 11)
     EDITOR_INVITED = "editor_invited"
+    PLAGIARISM_FLAGGED = "plagiarism_flagged"
+    REVIEWS_QUORUM_REACHED = "reviews_quorum_reached"
     EDITOR_REMINDER = "editor_reminder"
     REVIEWER_REMINDER = "reviewer_reminder"
     AUTHOR_REVISION_REMINDER = "author_revision_reminder"

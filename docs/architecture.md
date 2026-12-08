@@ -30,7 +30,7 @@ flowchart TD
 
 ## 2. Entity-Relationship Diagram (ERD)
 
-Matches the live Alembic schema through revision `0009_add_quotas_availability_and_technical_checks`:
+Matches the live Alembic schema through revision `0010_add_editor_invitations_and_automation_config`:
 
 ```mermaid
 erDiagram
@@ -71,6 +71,11 @@ erDiagram
         bool require_desk_review
         bool require_plagiarism_check
         bool require_technical_check_pass
+        bool auto_assign_editor
+        bool auto_invite_reviewers
+        bool auto_run_plagiarism_on_submit
+        int editor_invitation_sla_days
+        int reviewer_invitation_response_days
         int desk_review_sla_days
         int review_sla_days
         int decision_sla_days
@@ -231,6 +236,20 @@ erDiagram
         datetime created_at
     }
 
+    editor_invitations {
+        int id PK
+        int manuscript_id FK
+        int editor_id FK
+        string status
+        int invited_by_id FK
+        bool is_automated
+        datetime due_at
+        datetime responded_at
+        text decline_reason
+        datetime created_at
+        datetime updated_at
+    }
+
     journals ||--|| journal_workflow_configs : "has config"
     journals ||--o{ journal_memberships : "has members"
     journals ||--o{ journal_email_templates : "customizes templates"
@@ -251,6 +270,32 @@ erDiagram
     users ||--o{ plagiarism_reports : "checked by"
     manuscripts ||--o{ technical_check_reports : "has technical checks"
     manuscript_versions ||--o{ technical_check_reports : "validated by"
+    manuscripts ||--o{ editor_invitations : "has editor invitations"
+    users ||--o{ editor_invitations : "invited as editor"
+```
+
+---
+
+## 2b. Human-in-the-Loop Automation Pipeline (10b)
+
+Operational tasks run automatically inside service transactions while preserving the three strictly human-triggered academic decisions (desk review when enabled, `EditorialDecision`, and final publication):
+
+```mermaid
+flowchart LR
+    Submit["Author Submit / Resubmit"] --> Tech["Auto Technical Check"]
+    Submit --> AutoEd["Auto Invite #1 COI-Free Editor"]
+    Submit --> AutoPlag["Auto Plagiarism Check"]
+    AutoPlag -->|">=30% or Double Sub"| PlagAlert["plagiarism_flagged Alert"]
+    AutoEd --> Preview["Pending Read-Only Preview<br/>(403 on PDF & Actions)"]
+    Preview -->|Decline| FallbackEd["Auto Fallback to Next Editor<br/>(or Escalate to Chief)"]
+    Preview -->|Accept| DeskOrRev{"require_desk_review?"}
+    DeskOrRev -->|true| Desk["Human Desk Review"]
+    Desk -->|"Human Advance"| AutoRev["Auto Invite Top-K COI-Free Reviewers"]
+    DeskOrRev -->|false| AutoRev
+    AutoRev -->|Decline| FallbackRev["Auto Backfill Next Reviewer<br/>(or Escalate to Editor)"]
+    AutoRev --> Reviews["Reviewers Submit Reviews"]
+    Reviews -->|"count >= min_reviewers"| Quorum["reviews_quorum_reached Summary"]
+    Quorum --> HumanDec["Human EditorialDecision"]
 ```
 
 ---

@@ -560,26 +560,13 @@ def _rank_candidates(
     return items
 
 
-def recommend_editors_for_manuscript(
+def rank_editor_candidates(
     db: Session,
     *,
-    manuscript_id: int,
-    current_user: User,
+    manuscript: Manuscript,
     include_conflicted: bool = False,
 ) -> list[CandidateRecommendationItem]:
-    """Rank active journal handling_editor candidates for a manuscript (Chief Editor or Admin)."""
-    manuscript = manuscript_service.get_manuscript_or_404(db, manuscript_id)
-    if not manuscript_service.has_chief_editorial_access(
-        db,
-        manuscript=manuscript,
-        user=current_user,
-    ):
-        raise ForbiddenError(
-            "Only a non-conflicted Chief Editor of this journal or a System Admin can request editor recommendations.",
-            code="chief_editor_required",
-            details={"journal_id": manuscript.journal_id, "manuscript_id": manuscript.id},
-        )
-
+    """Rank active journal handling_editor candidates for a manuscript without HTTP RBAC checks."""
     candidates = list(
         db.scalars(
             select(User)
@@ -660,26 +647,39 @@ def recommend_editors_for_manuscript(
     )
 
 
-def recommend_reviewers_for_manuscript(
+def recommend_editors_for_manuscript(
     db: Session,
     *,
     manuscript_id: int,
     current_user: User,
     include_conflicted: bool = False,
 ) -> list[CandidateRecommendationItem]:
-    """Rank active journal reviewer candidates for a manuscript (Handling Editor, Chief Editor, or Admin)."""
+    """Rank active journal handling_editor candidates for a manuscript (Chief Editor or Admin)."""
     manuscript = manuscript_service.get_manuscript_or_404(db, manuscript_id)
-    if not manuscript_service.has_editorial_access(
+    if not manuscript_service.has_chief_editorial_access(
         db,
         manuscript=manuscript,
         user=current_user,
     ):
         raise ForbiddenError(
-            "Only the assigned Handling Editor, non-conflicted Chief Editor, or System Admin can request reviewer recommendations.",
-            code="editorial_permission_required",
+            "Only a non-conflicted Chief Editor of this journal or a System Admin can request editor recommendations.",
+            code="chief_editor_required",
             details={"journal_id": manuscript.journal_id, "manuscript_id": manuscript.id},
         )
+    return rank_editor_candidates(
+        db,
+        manuscript=manuscript,
+        include_conflicted=include_conflicted,
+    )
 
+
+def rank_reviewer_candidates(
+    db: Session,
+    *,
+    manuscript: Manuscript,
+    include_conflicted: bool = False,
+) -> list[CandidateRecommendationItem]:
+    """Rank active journal reviewer candidates for a manuscript without HTTP RBAC checks."""
     candidates = list(
         db.scalars(
             select(User)
@@ -778,5 +778,31 @@ def recommend_reviewers_for_manuscript(
         annual_reason_key="annual_review_quota_reached",
         coi_map=coi_map,
         reliability_map=reliability_map,
+        include_conflicted=include_conflicted,
+    )
+
+
+def recommend_reviewers_for_manuscript(
+    db: Session,
+    *,
+    manuscript_id: int,
+    current_user: User,
+    include_conflicted: bool = False,
+) -> list[CandidateRecommendationItem]:
+    """Rank active journal reviewer candidates for a manuscript (Handling Editor, Chief Editor, or Admin)."""
+    manuscript = manuscript_service.get_manuscript_or_404(db, manuscript_id)
+    if not manuscript_service.has_editorial_access(
+        db,
+        manuscript=manuscript,
+        user=current_user,
+    ):
+        raise ForbiddenError(
+            "Only the assigned Handling Editor, non-conflicted Chief Editor, or System Admin can request reviewer recommendations.",
+            code="editorial_permission_required",
+            details={"journal_id": manuscript.journal_id, "manuscript_id": manuscript.id},
+        )
+    return rank_reviewer_candidates(
+        db,
+        manuscript=manuscript,
         include_conflicted=include_conflicted,
     )

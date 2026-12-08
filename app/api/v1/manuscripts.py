@@ -5,11 +5,13 @@ from sqlalchemy.orm import Session
 
 from app.adapters.email import EmailAdapter
 from app.adapters.metadata_extractor import DocumentMetadataExtractor
+from app.adapters.plagiarism import PlagiarismProvider
 from app.adapters.storage import StorageAdapter
 from app.api.deps import (
     get_current_user,
     get_email_adapter,
     get_metadata_extractor,
+    get_plagiarism_provider,
     get_storage_adapter,
 )
 from app.core.config import Settings, get_settings
@@ -249,8 +251,9 @@ def submit_manuscript(
     db: Session = Depends(get_db),
     email_adapter: EmailAdapter = Depends(get_email_adapter),
     storage: StorageAdapter = Depends(get_storage_adapter),
+    plagiarism_provider: PlagiarismProvider = Depends(get_plagiarism_provider),
 ) -> ManuscriptResponse:
-    """Transition a draft manuscript with an uploaded PDF to submitted status and run technical check."""
+    """Transition a draft manuscript with an uploaded PDF to submitted status and run automated screening."""
     manuscript = workflow_service.submit_manuscript(
         db,
         manuscript_id=manuscript_id,
@@ -258,6 +261,7 @@ def submit_manuscript(
         note=payload.note if payload else None,
         email_adapter=email_adapter,
         storage=storage,
+        plagiarism_provider=plagiarism_provider,
     )
     return ManuscriptResponse.model_validate(manuscript)
 
@@ -380,14 +384,16 @@ def advance_to_under_review(
     payload: AdvanceToReviewRequest | None = None,
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
+    email_adapter: EmailAdapter = Depends(get_email_adapter),
 ) -> ManuscriptResponse:
-    """Advance manuscript into under_review, enforcing technical check gate when configured."""
+    """Advance manuscript into under_review, enforcing technical check gate and auto-inviting reviewers when configured."""
     manuscript = workflow_service.advance_to_under_review(
         db,
         manuscript_id=manuscript_id,
         current_user=current_user,
         note=payload.note if payload else None,
         override_reason=payload.override_reason if payload else None,
+        email_adapter=email_adapter,
     )
     return ManuscriptResponse.model_validate(manuscript)
 

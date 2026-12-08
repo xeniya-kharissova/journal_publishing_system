@@ -24,7 +24,12 @@ from app.schemas.review import (
     ReviewInvitationResponse,
     ReviewResponse,
 )
-from app.services import journal_service, manuscript_service, notification_service
+from app.services import (
+    journal_service,
+    manuscript_service,
+    matching_service,
+    notification_service,
+)
 
 _ACTIVE_INVITATION_STATUSES = (
     ReviewInvitationStatus.PENDING.value,
@@ -441,7 +446,135 @@ def decline_invitation(
         response_status=ReviewInvitationStatus.DECLINED,
         email_adapter=email_adapter,
     )
+
+    manuscript = loaded.manuscript
+    if (
+        manuscript.status == ManuscriptStatus.UNDER_REVIEW.value
+        and loaded.review_round == manuscript.current_review_round
+    ):
+        config = journal_service.get_workflow_config(db, manuscript.journal_id)
+        if config.auto_invite_reviewers:
+            auto_invite_reviewers_for_manuscript(
+                db,
+                manuscript=manuscript,
+                email_adapter=email_adapter,
+            )
+
     return _to_invitation_response(loaded)
+
+
+def auto_invite_reviewers_for_manuscript(
+    db: Session,
+    *,
+    manuscript: Manuscript,
+    email_adapter: EmailAdapter | None = None,
+    prioritize_previous_round_reviewers: bool = False,
+) -> list[ReviewInvitation]:
+    """Automatically invite ranked COI-free reviewers up to config.min_reviewers for the current round."""
+    if (
+        manuscript.status != ManuscriptStatus.UNDER_REVIEW.value
+        or manuscript.current_review_round < 1
+    ):
+        return []
+
+    config = journal_service.get_workflow_config(db, manuscript.journal_id)
+    current_round = manuscript.current_review_round
+
+    round_invitations = list(
+        db.scalars(
+            select(ReviewInvitation).where(
+                ReviewInvitation.manuscript_id == manuscript.id,
+                ReviewInvitation.review_round == current_round,
+            )
+        ).all()
+    )
+    active_count = sum(
+        1 for inv in round_invitations if inv.status in _ACTIVE_INVITATION_STATUSES
+    )
+    slots_needed = max(0, config.min_reviewers - active_count)
+    if slots_needed == 0:
+        return []
+
+    excluded_reviewer_ids: set[int] = {inv.reviewer_id for inv in round_invitations}
+    if manuscript.assigned_editor_id is not None:
+        excluded_reviewer_ids.add(manuscript.assigned_editor_id)
+
+    ranked_candidates = matching_service.rank_reviewer_candidates(
+        db,
+        manuscript=manuscript,
+        include_conflicted=False,
+    )
+    eligible = [
+        cand for cand in ranked_candidates if cand.user_id not in excluded_reviewer_ids
+    ]
+
+    if prioritize_previous_round_reviewers and current_round > 1:
+        prev_round = current_round - 1
+        prev_completed_ids = set(
+            db.scalars(
+                select(Review.reviewer_id).where(
+                    Review.manuscript_id == manuscript.id,
+                    Review.review_round == prev_round,
+                )
+            ).all()
+        )
+        prioritized = [cand for cand in eligible if cand.user_id in prev_completed_ids]
+        others = [cand for cand in eligible if cand.user_id not in prev_completed_ids]
+        ordered_candidates = prioritized + others
+    else:
+        ordered_candidates = eligible
+
+    selected = ordered_candidates[:slots_needed]
+    now = datetime.now(UTC)
+    due_at = now + timedelta(days=config.review_sla_days)
+
+    created_invitations: list[ReviewInvitation] = []
+    for cand in selected:
+        invitation = ReviewInvitation(
+            manuscript_id=manuscript.id,
+            reviewer_id=cand.user_id,
+            review_round=current_round,
+            status=ReviewInvitationStatus.PENDING.value,
+            invited_by_id=None,
+            due_at=due_at,
+        )
+        db.add(invitation)
+        created_invitations.append(invitation)
+
+    if created_invitations:
+        db.commit()
+
+    loaded_invitations: list[ReviewInvitation] = []
+    for inv in created_invitations:
+        loaded = _get_invitation_or_404(db, inv.id)
+        notification_service.notify_reviewer_invited(
+            db,
+            invitation=loaded,
+            email_adapter=email_adapter,
+        )
+        loaded_invitations.append(loaded)
+
+    new_active_total = active_count + len(loaded_invitations)
+    if new_active_total < config.min_reviewers:
+        recipients = notification_service.get_editorial_recipients(
+            db,
+            manuscript=manuscript,
+        )
+        notification_service.notify_manual_escalation(
+            db,
+            manuscript=manuscript,
+            recipients=recipients,
+            title=f"Manual Reviewer Assignment Required for Manuscript #{manuscript.id} (Round {current_round})",
+            body=(
+                f"Automated reviewer matching found {new_active_total}/{config.min_reviewers} "
+                f"eligible COI-free reviewer(s) for manuscript #{manuscript.id} "
+                f"(\"{manuscript.title}\", Round {current_round}). "
+                f"Please invite additional reviewer(s) manually."
+            ),
+            email_adapter=email_adapter,
+        )
+
+    return loaded_invitations
 
 
 def cancel_invitation(
@@ -595,6 +728,27 @@ def submit_review(
         email_adapter=email_adapter,
     )
 
+    config = journal_service.get_workflow_config(db, manuscript.journal_id)
+    round_reviews = list(
+        db.scalars(
+            select(Review)
+            .where(
+                Review.manuscript_id == manuscript.id,
+                Review.review_round == invitation.review_round,
+            )
+            .order_by(Review.id.asc())
+        ).all()
+    )
+    if len(round_reviews) == config.min_reviewers:
+        notification_service.notify_reviews_quorum_reached(
+            db,
+            manuscript=manuscript,
+            review_round=invitation.review_round,
+            min_reviewers=config.min_reviewers,
+            reviews=round_reviews,
+            email_adapter=email_adapter,
+        )
+
     loaded_review = db.scalar(
         select(Review)
         .options(selectinload(Review.reviewer))
@@ -602,7 +756,6 @@ def submit_review(
     )
     assert loaded_review is not None
     labels = _build_reviewer_labels(db, manuscript.id)
-    config = journal_service.get_workflow_config(db, manuscript.journal_id)
     return project_review_for_viewer(
         loaded_review,
         reviewer_label=labels[loaded_review.reviewer_id],

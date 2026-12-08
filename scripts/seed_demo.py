@@ -18,6 +18,7 @@ from app.core.config import get_settings
 from app.core.database import create_db_engine, create_session_factory
 from app.core.security import hash_password
 from app.models.decision import EditorialDecision, EditorialDecisionType
+from app.models.editor_invitation import EditorInvitation, EditorInvitationStatus
 from app.models.journal import (
     AnonymityMode,
     Journal,
@@ -52,6 +53,7 @@ class SeedSummary:
     memberships: int
     manuscripts: int
     versions: int
+    editor_invitations: int
     invitations: int
     reviews: int
     decisions: int
@@ -370,6 +372,41 @@ def _get_or_create_manuscript(
 
     db.flush()
     return manuscript, version
+
+
+def _ensure_editor_invitation(
+    db: Session,
+    *,
+    manuscript: Manuscript,
+    editor: User,
+    status: EditorInvitationStatus,
+    due_at: datetime,
+    is_automated: bool = True,
+    invited_by: User | None = None,
+    responded_at: datetime | None = None,
+) -> EditorInvitation:
+    existing = db.scalar(
+        select(EditorInvitation).where(
+            EditorInvitation.manuscript_id == manuscript.id,
+            EditorInvitation.editor_id == editor.id,
+            EditorInvitation.status == status.value,
+        )
+    )
+    if existing is not None:
+        return existing
+
+    invitation = EditorInvitation(
+        manuscript_id=manuscript.id,
+        editor_id=editor.id,
+        status=status.value,
+        invited_by_id=invited_by.id if invited_by is not None else None,
+        is_automated=is_automated,
+        due_at=due_at,
+        responded_at=responded_at,
+    )
+    db.add(invitation)
+    db.flush()
+    return invitation
 
 
 def _ensure_invitation(
@@ -703,8 +740,8 @@ def seed_demo_data(db: Session, storage: StorageAdapter) -> SeedSummary:
         now=now,
     )
 
-    # (b) Submitted
-    _get_or_create_manuscript(
+    # (b) Submitted (with automated pending EditorInvitation for editor_cs)
+    ms_submitted, _ver_submitted = _get_or_create_manuscript(
         db,
         storage,
         journal=jcs,
@@ -732,6 +769,14 @@ def seed_demo_data(db: Session, storage: StorageAdapter) -> SeedSummary:
         pdf_filename="serverless_replay_v1.pdf",
         extracted_text="Deterministic Replay for Multi-Tenant Serverless Workflows evaluation.",
         now=now,
+    )
+    _ensure_editor_invitation(
+        db,
+        manuscript=ms_submitted,
+        editor=editor_cs,
+        status=EditorInvitationStatus.PENDING,
+        due_at=now + timedelta(days=7),
+        is_automated=True,
     )
 
     # (c) Under Review (Double-Anonymous, 1 completed review + 1 pending invitation)
@@ -963,6 +1008,7 @@ def seed_demo_data(db: Session, storage: StorageAdapter) -> SeedSummary:
         memberships=db.query(JournalMembership).count(),
         manuscripts=db.query(Manuscript).count(),
         versions=db.query(ManuscriptVersion).count(),
+        editor_invitations=db.query(EditorInvitation).count(),
         invitations=db.query(ReviewInvitation).count(),
         reviews=db.query(Review).count(),
         decisions=db.query(EditorialDecision).count(),
@@ -986,6 +1032,7 @@ def main() -> None:
     print(f"  Memberships:  {summary.memberships}")
     print(f"  Manuscripts:  {summary.manuscripts}")
     print(f"  Versions:     {summary.versions}")
+    print(f"  Editor Invs:  {summary.editor_invitations}")
     print(f"  Invitations:  {summary.invitations}")
     print(f"  Reviews:      {summary.reviews}")
     print(f"  Decisions:    {summary.decisions}")

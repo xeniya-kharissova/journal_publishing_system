@@ -27,6 +27,7 @@ from app.core.errors import (
     UnsupportedMediaTypeError,
 )
 from app.models.decision import EditorialDecision
+from app.models.editor_invitation import EditorInvitation, EditorInvitationStatus
 from app.models.journal import AnonymityMode, JournalRole
 from app.models.manuscript import (
     Manuscript,
@@ -240,6 +241,25 @@ def has_editorial_access(db: Session, *, manuscript: Manuscript, user: User) -> 
     )
 
 
+def has_pending_editor_invitation(
+    db: Session,
+    *,
+    manuscript: Manuscript,
+    user: User,
+) -> bool:
+    """Return True if user holds a pending EditorInvitation for this manuscript without Self-COI."""
+    if is_manuscript_author_or_coauthor(manuscript=manuscript, user=user):
+        return False
+    invitation_id = db.scalar(
+        select(EditorInvitation.id).where(
+            EditorInvitation.manuscript_id == manuscript.id,
+            EditorInvitation.editor_id == user.id,
+            EditorInvitation.status == EditorInvitationStatus.PENDING.value,
+        )
+    )
+    return invitation_id is not None
+
+
 def is_accepted_reviewer(db: Session, *, manuscript_id: int, user_id: int) -> bool:
     """Return True if user holds an accepted or completed review invitation for this manuscript."""
     invitation_id = db.scalar(
@@ -315,6 +335,8 @@ def _get_reviewer_max_allowed_version(
 def should_mask_author_identity(db: Session, *, manuscript: Manuscript, user: User) -> bool:
     """Return True when the viewer is a reviewer under double_anonymous mode."""
     if has_editorial_access(db, manuscript=manuscript, user=user):
+        return False
+    if has_pending_editor_invitation(db, manuscript=manuscript, user=user):
         return False
     if manuscript.submitter_id == user.id:
         return False
@@ -510,9 +532,17 @@ def get_manuscript_for_user(
     manuscript_id: int,
     current_user: User,
 ) -> Manuscript:
-    """Return manuscript details if the authenticated user is authorized to view it."""
+    """Return manuscript details if the authenticated user is authorized to view or preview it."""
     manuscript = get_manuscript_or_404(db, manuscript_id)
-    _require_manuscript_access(db, manuscript=manuscript, user=current_user)
+    if not (
+        can_access_manuscript(db, manuscript=manuscript, user=current_user)
+        or has_pending_editor_invitation(db, manuscript=manuscript, user=current_user)
+    ):
+        raise ForbiddenError(
+            "You do not have permission to access this manuscript.",
+            code="manuscript_access_forbidden",
+            details={"manuscript_id": manuscript.id},
+        )
     return manuscript
 
 

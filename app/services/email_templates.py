@@ -1,4 +1,4 @@
-"""Built-in 15-event journal email template catalog and safe placeholder renderer."""
+"""Built-in 17-event journal email template catalog and safe placeholder renderer."""
 
 from collections.abc import Mapping
 from dataclasses import dataclass
@@ -160,7 +160,7 @@ DEFAULT_EMAIL_TEMPLATES: dict[NotificationEventType, DefaultEmailTemplate] = {
         ),
         available_placeholders=("journal_title", "manuscript_id", "manuscript_title"),
     ),
-    # Forward-compatible templates (wired by tickets 10b, 10c, and 11)
+    # Automation & publishing templates (wired by tickets 10b, 10c, and 11)
     NotificationEventType.EDITOR_INVITED: DefaultEmailTemplate(
         event_type=NotificationEventType.EDITOR_INVITED,
         subject_template="[{journal_title}] Invitation to Handle Manuscript #{manuscript_id}",
@@ -170,6 +170,57 @@ DEFAULT_EMAIL_TEMPLATES: dict[NotificationEventType, DefaultEmailTemplate] = {
             "Please respond by {due_at}."
         ),
         available_placeholders=("journal_title", "manuscript_id", "manuscript_title", "due_at"),
+    ),
+    NotificationEventType.PLAGIARISM_FLAGGED: DefaultEmailTemplate(
+        event_type=NotificationEventType.PLAGIARISM_FLAGGED,
+        subject_template=(
+            "[{journal_title}] Plagiarism Screening Alert for Manuscript #{manuscript_id} "
+            "({plagiarism_status})"
+        ),
+        body_template=(
+            "Plagiarism screening flagged manuscript #{manuscript_id} (\"{manuscript_title}\") "
+            "v{version_number} in {journal_title} with {similarity_score}% similarity "
+            "(status: {plagiarism_status}, potential_double_submission: {potential_double_submission}). "
+            "Please inspect the plagiarism report before advancing."
+        ),
+        available_placeholders=(
+            "journal_title",
+            "manuscript_id",
+            "manuscript_title",
+            "version_number",
+            "similarity_score",
+            "plagiarism_status",
+            "potential_double_submission",
+        ),
+    ),
+    NotificationEventType.REVIEWS_QUORUM_REACHED: DefaultEmailTemplate(
+        event_type=NotificationEventType.REVIEWS_QUORUM_REACHED,
+        subject_template=(
+            "[{journal_title}] Reviews Quorum Reached for Manuscript #{manuscript_id} "
+            "(Round {review_round})"
+        ),
+        body_template=(
+            "Manuscript #{manuscript_id} (\"{manuscript_title}\") in {journal_title} "
+            "(Round {review_round}) has reached peer-review quorum "
+            "({completed_reviews}/{min_reviewers} completed reviews). "
+            "Mean scores: originality={avg_originality}, methodology={avg_methodology}, "
+            "clarity={avg_clarity}, significance={avg_significance}. "
+            "Recommendations: {recommendations_summary}. "
+            "Please review the evaluations and issue a formal editorial decision."
+        ),
+        available_placeholders=(
+            "journal_title",
+            "manuscript_id",
+            "manuscript_title",
+            "review_round",
+            "completed_reviews",
+            "min_reviewers",
+            "avg_originality",
+            "avg_methodology",
+            "avg_clarity",
+            "avg_significance",
+            "recommendations_summary",
+        ),
     ),
     NotificationEventType.EDITOR_REMINDER: DefaultEmailTemplate(
         event_type=NotificationEventType.EDITOR_REMINDER,

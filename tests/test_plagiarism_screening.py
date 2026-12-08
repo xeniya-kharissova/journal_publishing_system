@@ -117,6 +117,9 @@ def _create_journal(
             "min_reviewers": min_reviewers,
             "require_plagiarism_check": require_plagiarism_check,
             "require_desk_review": require_desk_review,
+            "auto_assign_editor": False,
+            "auto_invite_reviewers": False,
+            "auto_run_plagiarism_on_submit": False,
         },
     )
     assert cfg.status_code == 200, cfg.text

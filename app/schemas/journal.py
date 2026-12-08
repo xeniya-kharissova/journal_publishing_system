@@ -39,6 +39,11 @@ class JournalWorkflowConfigResponse(BaseModel):
     require_desk_review: bool
     require_plagiarism_check: bool
     require_technical_check_pass: bool
+    auto_assign_editor: bool
+    auto_invite_reviewers: bool
+    auto_run_plagiarism_on_submit: bool
+    editor_invitation_sla_days: int
+    reviewer_invitation_response_days: int
     desk_review_sla_days: int
     review_sla_days: int
     decision_sla_days: int
@@ -55,6 +60,11 @@ class JournalWorkflowConfigUpdateRequest(BaseModel):
     require_desk_review: bool | None = None
     require_plagiarism_check: bool | None = None
     require_technical_check_pass: bool | None = None
+    auto_assign_editor: bool | None = None
+    auto_invite_reviewers: bool | None = None
+    auto_run_plagiarism_on_submit: bool | None = None
+    editor_invitation_sla_days: int | None = Field(default=None, ge=1, le=365)
+    reviewer_invitation_response_days: int | None = Field(default=None, ge=1, le=365)
     desk_review_sla_days: int | None = Field(default=None, ge=1, le=365)
     review_sla_days: int | None = Field(default=None, ge=1, le=365)
     decision_sla_days: int | None = Field(default=None, ge=1, le=365)

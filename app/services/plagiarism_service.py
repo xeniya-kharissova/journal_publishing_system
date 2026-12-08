@@ -7,6 +7,7 @@ import json
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from app.adapters.email import EmailAdapter
 from app.adapters.plagiarism import (
     LocalPlagiarismProvider,
     PlagiarismCorpusDocument,
@@ -26,7 +27,7 @@ from app.schemas.plagiarism import (
     PlagiarismMatchedSourceResponse,
     PlagiarismReportResponse,
 )
-from app.services import manuscript_service
+from app.services import manuscript_service, notification_service
 
 MIN_EXTRACTED_TEXT_WORDS = 15
 MIN_EXTRACTED_TEXT_CHARS = 80
@@ -105,6 +106,33 @@ def _require_plagiarism_editorial_access(
                 "journal_id": manuscript.journal_id,
             },
         )
+
+
+def _require_plagiarism_read_access(
+    db: Session,
+    *,
+    manuscript: Manuscript,
+    current_user: User,
+) -> None:
+    """Enforce read-only plagiarism report access (editorial access or pending invited Handling Editor)."""
+    if manuscript_service.has_editorial_access(
+        db,
+        manuscript=manuscript,
+        user=current_user,
+    ) or manuscript_service.has_pending_editor_invitation(
+        db,
+        manuscript=manuscript,
+        user=current_user,
+    ):
+        return
+    raise ForbiddenError(
+        "Only the assigned Handling Editor, a pending invited Handling Editor, non-conflicted journal Chief Editor, or System Admin can view plagiarism reports for this manuscript.",
+        code="plagiarism_access_forbidden",
+        details={
+            "manuscript_id": manuscript.id,
+            "journal_id": manuscript.journal_id,
+        },
+    )
 
 
 def _load_comparison_corpus(
@@ -303,35 +331,16 @@ def serialize_plagiarism_report(report: PlagiarismReport) -> PlagiarismReportRes
     )
 
 
-def run_plagiarism_check(
+def _execute_plagiarism_check(
     db: Session,
     *,
-    manuscript_id: int,
-    version_number: int,
-    current_user: User,
+    manuscript: Manuscript,
+    version: ManuscriptVersion,
+    checked_by_id: int | None,
     provider: PlagiarismProvider | None = None,
+    email_adapter: EmailAdapter | None = None,
 ) -> PlagiarismReport:
-    """Run a plagiarism check on a manuscript version and persist a new historical report."""
-    manuscript = manuscript_service.get_manuscript_or_404(db, manuscript_id)
-    _require_plagiarism_editorial_access(
-        db,
-        manuscript=manuscript,
-        current_user=current_user,
-    )
-
-    version = db.scalar(
-        select(ManuscriptVersion).where(
-            ManuscriptVersion.manuscript_id == manuscript.id,
-            ManuscriptVersion.version_number == version_number,
-        )
-    )
-    if version is None:
-        raise NotFoundError(
-            f"Version v{version_number} was not found for manuscript {manuscript_id}.",
-            code="manuscript_version_not_found",
-            details={"manuscript_id": manuscript_id, "version_number": version_number},
-        )
-
+    """Execute similarity screening, persist report, and emit plagiarism_flagged alert when triggered."""
     target_text = build_manuscript_comparison_text(manuscript, version)
     adapter_docs, metadata_by_id = _load_comparison_corpus(
         db,
@@ -369,12 +378,91 @@ def run_plagiarism_check(
         status=status.value,
         potential_double_submission=potential_double_submission,
         matched_sources_json=json.dumps(serialized_sources, ensure_ascii=False),
-        checked_by_id=current_user.id,
+        checked_by_id=checked_by_id,
     )
     db.add(report)
     db.commit()
     db.refresh(report)
+
+    if (
+        status == PlagiarismStatus.HIGH_SIMILARITY
+        or potential_double_submission
+    ):
+        notification_service.notify_plagiarism_flagged(
+            db,
+            manuscript=manuscript,
+            report=report,
+            email_adapter=email_adapter,
+        )
+
     return report
+
+
+def run_automated_plagiarism_check(
+    db: Session,
+    *,
+    manuscript: Manuscript,
+    version_number: int,
+    provider: PlagiarismProvider | None = None,
+    email_adapter: EmailAdapter | None = None,
+) -> PlagiarismReport | None:
+    """Run an automated plagiarism screening check on a manuscript version without HTTP RBAC."""
+    version = db.scalar(
+        select(ManuscriptVersion).where(
+            ManuscriptVersion.manuscript_id == manuscript.id,
+            ManuscriptVersion.version_number == version_number,
+        )
+    )
+    if version is None:
+        return None
+    return _execute_plagiarism_check(
+        db,
+        manuscript=manuscript,
+        version=version,
+        checked_by_id=None,
+        provider=provider,
+        email_adapter=email_adapter,
+    )
+
+
+def run_plagiarism_check(
+    db: Session,
+    *,
+    manuscript_id: int,
+    version_number: int,
+    current_user: User,
+    provider: PlagiarismProvider | None = None,
+    email_adapter: EmailAdapter | None = None,
+) -> PlagiarismReport:
+    """Run a plagiarism check on a manuscript version and persist a new historical report."""
+    manuscript = manuscript_service.get_manuscript_or_404(db, manuscript_id)
+    _require_plagiarism_editorial_access(
+        db,
+        manuscript=manuscript,
+        current_user=current_user,
+    )
+
+    version = db.scalar(
+        select(ManuscriptVersion).where(
+            ManuscriptVersion.manuscript_id == manuscript.id,
+            ManuscriptVersion.version_number == version_number,
+        )
+    )
+    if version is None:
+        raise NotFoundError(
+            f"Version v{version_number} was not found for manuscript {manuscript_id}.",
+            code="manuscript_version_not_found",
+            details={"manuscript_id": manuscript_id, "version_number": version_number},
+        )
+
+    return _execute_plagiarism_check(
+        db,
+        manuscript=manuscript,
+        version=version,
+        checked_by_id=current_user.id,
+        provider=provider,
+        email_adapter=email_adapter,
+    )
 
 
 def list_plagiarism_reports_for_manuscript(
@@ -386,7 +474,7 @@ def list_plagiarism_reports_for_manuscript(
 ) -> list[PlagiarismReport]:
     """List a manuscript's plagiarism report history newest-first (optionally filtered by version)."""
     manuscript = manuscript_service.get_manuscript_or_404(db, manuscript_id)
-    _require_plagiarism_editorial_access(
+    _require_plagiarism_read_access(
         db,
         manuscript=manuscript,
         current_user=current_user,
@@ -414,7 +502,7 @@ def get_plagiarism_report_for_user(
     report_id: int,
     current_user: User,
 ) -> PlagiarismReport:
-    """Return a single plagiarism report if the caller has non-COI editorial access."""
+    """Return a single plagiarism report if the caller has editorial or pending-preview access."""
     report = db.get(PlagiarismReport, report_id)
     if report is None:
         raise NotFoundError(
@@ -424,7 +512,7 @@ def get_plagiarism_report_for_user(
         )
 
     manuscript = manuscript_service.get_manuscript_or_404(db, report.manuscript_id)
-    _require_plagiarism_editorial_access(
+    _require_plagiarism_read_access(
         db,
         manuscript=manuscript,
         current_user=current_user,
