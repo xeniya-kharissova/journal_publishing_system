@@ -17,11 +17,11 @@ This directory contains the Postman workspace artifacts (collection, environment
 
 2. Drag and drop or select the docs/postman/ folder (or import individually):
 
-   Collection: docs/postman/collections/Scholarly Journal Publishing Backend/
+   Collection: `docs/postman/collections/Scholarly Journal Publishing Backend/`
 
-   Environments: docs/postman/environments/Local Dev.environment.yaml and docs/postman/environments/Demo_Staging.environment.yaml
+   Environments (key-value environment files): `docs/postman/environments/Local Dev` and `docs/postman/environments/Demo_Staging`
 
-   Globals (optional): docs/postman/globals/workspace.globals.yaml
+   Globals (optional): `docs/postman/globals/workspace.globals.yaml`
 
 3. In the top-right environment selector, switch from No Environment to Local Dev (configured with baseUrl = http://127.0.0.1:8000).
 
@@ -37,27 +37,30 @@ This directory contains the Postman workspace artifacts (collection, environment
 
 
 ## Seeded Demo Accounts
-All accounts created by python -m scripts.seed_demo share the password DemoPassword123!
+All accounts created by `python -m scripts.seed_demo` (also documented in the root `README.md`) share the password **`DemoPassword123!`**:
 
-     Role                     Email                         Scope/Journal
-1.  System Admin      admin@journal-platform.org       Platform-wide administration
-2.  Chief Editor      chief.cs@journal-platform.org    Journal of Computing Systems (jcs-research)
-3.  Chief Editor      chief.bio@journal-platform.org   Open Biomedical Data Journal (open-bio-data)
-4.  Handling Editor   editor.cs@journal-platform.org   Journal of Computing Systems (jcs-research)
-5.  Handling Editor   editor.bio@journal-platform.org  Open Biomedical Data Journal (open-bio-data)
-6.  Reviewer          reviewer1@uni-alpha.edu          Both demo journals
-7.  Reviewer          reviewer2@uni-beta.edu           Journal of Computing Systems (jcs-research)
-8.  Reviewer          reviewer3@uni-gamma.edu          Open Biomedical Data Journal (open-bio-data)
-9.  Author            author1@uni-delta.edu            Journal of Computing Systems (jcs-research)
-10. Author            author2@uni-epsilon.edu          Open Biomedical Data Journal (open-bio-data)
+| Role | Email | Scope / Journal |
+| :--- | :--- | :--- |
+| System Admin | `admin@journal-platform.org` | Platform-wide administration |
+| Chief Editor | `chief.cs@journal-platform.org` | Journal of Computing Systems (`jcs-research`) |
+| Chief Editor | `chief.bio@journal-platform.org` | Open Biomedical Data Journal (`open-bio-data`) |
+| Handling Editor | `editor.cs@journal-platform.org` | Journal of Computing Systems (`jcs-research`) |
+| Handling Editor | `editor.bio@journal-platform.org` | Open Biomedical Data Journal (`open-bio-data`) |
+| Reviewer | `reviewer1@uni-alpha.edu` | Both demo journals |
+| Reviewer | `reviewer2@uni-beta.edu` | Journal of Computing Systems (`jcs-research`) |
+| Reviewer | `reviewer3@uni-gamma.edu` | Open Biomedical Data Journal (`open-bio-data`) |
+| Author | `author1@uni-delta.edu` | Journal of Computing Systems (`jcs-research`) |
+| Author | `author2@uni-epsilon.edu` | Open Biomedical Data Journal (`open-bio-data`) |
 
 
 ## Quick QA Smoke Flow
-1. Health Check: [Run System → Health Check (GET /health) → expect 200 OK].
+1. Health Check: Run **System → Service health check** (`GET /health`) and expect `200 OK`.
 
-2. Authenticate: [Run Authentication → Log in with email and password → expect 200 OK] and accessToken populated in the Local Dev environment.
+2. Authenticate: Run **Authentication → Log in with email and password** (`POST /api/v1/auth/login`) and expect `200 OK` with `accessToken` populated in the **Local Dev** environment.
 
-3. Current Profile: [Run Users → Get current user profile (GET /api/v1/users/me) → expect 200 OK] with admin@journal-platform.org.
+3. Current Profile: Run **User Profiles → Get the authenticated user's profile** (`GET /api/v1/users/me`) and expect `200 OK` for `admin@journal-platform.org`.
 
-4. Journals & Manuscripts: List journals [GET /api/v1/journals] and inspect seeded manuscripts [GET /api/v1/manuscripts] across 
-(draft, submitted, under_review, revision_requested, and accepted states).
+4. Journals & Manuscripts: 
+   - Run **Journals and RBAC → Browse active journals (public directory)** (`GET /api/v1/journals`) to retrieve the seeded journal IDs.
+   - As `admin@journal-platform.org` (or a journal editor), run **Journals and RBAC → View journal editorial manuscript queue** (`GET /api/v1/journals/{journal_id}/manuscripts`) to inspect non-draft seeded manuscripts (`submitted`, `under_review`, `revision_requested`, `accepted`).
+   - To inspect an author's own submissions (including `draft`), log in as `author1@uni-delta.edu` or `author2@uni-epsilon.edu` and run **Manuscripts and Files → List the authenticated author's submissions** (`GET /api/v1/manuscripts`).

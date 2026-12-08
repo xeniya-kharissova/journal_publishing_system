@@ -1,4 +1,4 @@
-﻿$kind: http-request
+$kind: http-request
 name: Log in with email and password
 order: 2000
 method: POST
