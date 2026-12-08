@@ -389,6 +389,8 @@ curl -X POST http://127.0.0.1:8000/api/v1/manuscripts/1/resubmit \
 
 ## 9. Importing into Postman or Insomnia
 
+> **Pre-built Postman Workspace:** A ready-to-import collection, environments, and QA smoke-test guide are available in [`docs/postman/README.md`](postman/README.md).
+
 1. Start the backend locally (`uvicorn app.main:app --reload`).
 2. In **Postman**: click **Import** → paste `http://127.0.0.1:8000/openapi.json` → select **OpenAPI 3.1** → **Import**.
 3. In **Insomnia**: click **Create → Import From → URL** → enter `http://127.0.0.1:8000/openapi.json`.
