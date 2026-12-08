@@ -72,3 +72,13 @@ def is_valid_orcid(raw_value: str | None) -> bool:
     except ValueError:
         return False
     return True
+
+
+def normalize_optional_orcid(raw_value: str | None) -> str | None:
+    """Normalize an optional ORCID field, converting None or blank strings to None."""
+    if raw_value is None:
+        return None
+    stripped = raw_value.strip()
+    if not stripped:
+        return None
+    return normalize_orcid(stripped)

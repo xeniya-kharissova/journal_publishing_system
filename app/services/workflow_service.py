@@ -199,6 +199,13 @@ def submit_manuscript(
             details={"manuscript_id": manuscript_id},
         )
 
+    if not manuscript.abstract or not manuscript.abstract.strip():
+        raise BadRequestError(
+            "A non-empty abstract is required before submitting a manuscript.",
+            code="abstract_required_for_submission",
+            details={"manuscript_id": manuscript_id},
+        )
+
     transition_manuscript_status(
         db,
         manuscript=manuscript,

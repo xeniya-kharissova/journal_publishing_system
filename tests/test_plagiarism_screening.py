@@ -443,7 +443,9 @@ def test_sparse_pdf_metadata_fallback_self_exclusion_draft_exclusion_and_history
     )
     shared_keywords = ["quantum computing", "error mitigation", "transmon"]
 
-    # Manuscript 1 uploaded with a BLANK PDF (empty extracted_text -> metadata fallback)
+    # Manuscript 1 uploaded with a valid sparse-text PDF (5-14 words -> passes preflight, triggers metadata fallback)
+    sparse_v1_pdf = _pdf_with_text("Cover sheet draft version one for submission.")
+    sparse_v2_pdf = _pdf_with_text("Cover sheet revised version two for submission.")
     ms_1 = _create_and_upload_manuscript(
         client,
         journal_id=journal["id"],
@@ -451,7 +453,7 @@ def test_sparse_pdf_metadata_fallback_self_exclusion_draft_exclusion_and_history
         title=shared_title,
         abstract=shared_abstract,
         keywords=shared_keywords,
-        pdf_bytes=_blank_pdf(),
+        pdf_bytes=sparse_v1_pdf,
         submit=True,
     )
 
@@ -463,7 +465,7 @@ def test_sparse_pdf_metadata_fallback_self_exclusion_draft_exclusion_and_history
         title=shared_title,
         abstract=shared_abstract,
         keywords=shared_keywords,
-        pdf_bytes=_pdf_with_text("Page 1 Draft"),  # sparse text (< 15 words) -> metadata fallback
+        pdf_bytes=_pdf_with_text("Preliminary cover page draft manuscript text."),  # sparse (< 15 words) -> metadata fallback
         submit=False,
     )
 
@@ -481,7 +483,7 @@ def test_sparse_pdf_metadata_fallback_self_exclusion_draft_exclusion_and_history
         client.post(
             f"/api/v1/manuscripts/{ms_1['id']}/versions",
             headers=author_1_headers,
-            files={"file": ("paper_v2.pdf", _blank_pdf(), "application/pdf")},
+            files={"file": ("paper_v2.pdf", sparse_v2_pdf, "application/pdf")},
             data={"response_to_reviewers": "Minor clarifications added."},
         ).status_code
         == 201
@@ -1183,6 +1185,7 @@ def test_service_layer_enforces_exact_thresholds_and_privacy_for_any_provider_an
     chief_a_headers = auth_headers_for(email=chief_a["email"])
     author_headers = auth_headers_for(email=author["email"])
 
+    sparse_pdf = _pdf_with_text("Short cover page for transmon calibration study.")
     ms_b = _create_and_upload_manuscript(
         client,
         journal_id=journal_b["id"],
@@ -1190,7 +1193,7 @@ def test_service_layer_enforces_exact_thresholds_and_privacy_for_any_provider_an
         title="TOP_SECRET_CROSS_JOURNAL_TITLE",
         abstract="Quantum transmon lattice calibration across cryogenic resonators.",
         keywords=["quantum", "transmon"],
-        pdf_bytes=_blank_pdf(),
+        pdf_bytes=sparse_pdf,
         submit=True,
     )
     # Short (< 5 words total) metadata fallback on target manuscript
@@ -1201,7 +1204,7 @@ def test_service_layer_enforces_exact_thresholds_and_privacy_for_any_provider_an
         title="Quantum",
         abstract="Transmon",
         keywords=["lattice"],
-        pdf_bytes=_blank_pdf(),
+        pdf_bytes=sparse_pdf,
         submit=True,
     )
 

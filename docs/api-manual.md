@@ -48,14 +48,14 @@ Every `4xx` and `5xx` response returns the same JSON envelope:
 
 | HTTP Status | Typical `code` | Meaning |
 | --- | --- | --- |
-| `400` | `bad_request`, `user_inactive`, `invalid_search_query`, `conflicting_queue_filters`, `invalid_reviewer`, `revised_version_required`, `manuscript_version_required`, `invalid_email_template_event_type` | Business precondition failed on input |
+| `400` | `bad_request`, `user_inactive`, `invalid_search_query`, `conflicting_queue_filters`, `invalid_reviewer`, `revised_version_required`, `manuscript_version_required`, `abstract_required_for_submission`, `invalid_email_template_event_type` | Business precondition failed on input |
 | `401` | `unauthorized`, `invalid_credentials`, `invalid_token` | Missing, expired, or invalid JWT |
 | `403` | `forbidden`, `journal_role_required`, `chief_editor_or_admin_required`, `quality_gate_override_forbidden`, `manuscript_access_forbidden`, `manuscript_version_access_forbidden`, `notification_access_forbidden`, `plagiarism_access_forbidden` | Authenticated user lacks required role, ownership, or round-scoped access (or is recused due to Self-COI) |
 | `404` | `not_found`, `manuscript_not_found`, `manuscript_version_not_found`, `journal_not_found`, `notification_not_found`, `plagiarism_report_not_found` | Resource does not exist |
 | `409` | `conflict`, `invalid_status_transition`, `editor_conflict_of_interest`, `reviewer_conflict_of_interest`, `duplicate_review_invitation`, `invitation_not_cancellable`, `quality_gate_not_met` | State conflict, duplicate, COI, or quality gate failure |
 | `413` | `file_too_large` | Uploaded PDF exceeds `MAX_UPLOAD_SIZE_BYTES` (20 MB) |
 | `415` | `invalid_file_type` | Uploaded file is not `application/pdf` |
-| `422` | `validation_error` | Pydantic request schema validation failed |
+| `422` | `validation_error`, `invalid_pdf_structure`, `unextractable_pdf_text`, `invalid_orcid` | Pydantic request schema validation failed, PDF Preflight Validation rejected a corrupted/image-only PDF, or an ORCID iD failed ISO 7064 checksum validation |
 | `500` | `internal_server_error` | Unhandled server error |
 
 ---
@@ -77,12 +77,17 @@ Collection endpoints accept `page` (1-based, default `1`) and `page_size` (`1..1
 
 ## 5. PDF Multipart Upload & Binary Download
 
+- **Stateless PDF metadata pre-fill:** `POST /api/v1/manuscripts/extract-metadata`
+  - Content-Type: `multipart/form-data` (`file`: searchable PDF)
+  - Runs hard **PDF Preflight Validation (`422`)** and `DocumentMetadataExtractor` without writing to disk or database.
+  - Returns `{title, abstract, keywords, extraction_method, confidence, warnings, extracted_word_count}` for instant submission form pre-fill.
 - **Upload a manuscript version:** `POST /api/v1/manuscripts/{manuscript_id}/versions`
   - Content-Type: `multipart/form-data`
   - Fields:
-    - `file`: required PDF (`application/pdf`, `%PDF-` signature, max 20 MB)
+    - `file`: required searchable PDF (`application/pdf`, `%PDF-` signature, max 20 MB, passes PDF Preflight Validation: structurally readable with `>= 20` non-whitespace characters and `>= 5` words; corrupted PDFs return `422 invalid_pdf_structure` and blank/image-only scans return `422 unextractable_pdf_text`)
     - `response_to_reviewers`: optional text field (used when uploading revised `v2`, `v3`, ... in `revision_requested`)
   - Only the submitting author may upload, and only while status is `draft` or `revision_requested`.
+  - Always runs `DocumentMetadataExtractor` and includes `extracted_metadata` + `auto_filled_fields` in `ManuscriptVersionResponse`. On `v1` upload while `status == "draft"`, auto-fills **only blank** `abstract` and empty `keywords` (never overwriting manual author text and never mutating metadata on `v2+` revision uploads).
 - **Download a version PDF:** `GET /api/v1/manuscripts/{manuscript_id}/versions/{version_number}/download`
   - Returns raw `application/pdf` bytes with `Content-Disposition: attachment; filename="..."`.
   - When author identity is masked (`double_anonymous` reviewer view), `Content-Disposition` (and `GET /versions`) emits a neutral filename `manuscript_{manuscript_id}_v{version_number}.pdf` instead of the author's uploaded filename.
@@ -103,6 +108,7 @@ Collection endpoints accept `page` (1-based, default `1`) and `page_size` (`1..1
 | `GET /journals/{id}/members` | No | No | No | Yes (same journal) | Yes | Yes |
 | `POST/DELETE /journals/{id}/members` | No | No | No | No | Yes | Yes |
 | `GET /journals/{id}/manuscripts` | No | No | No | Yes (assigned only) | Yes | Yes |
+| `POST /manuscripts/extract-metadata`, `GET /orcid/{orcid}` | No | Yes (any auth user) | Yes (any auth user) | Yes (any auth user) | Yes (any auth user) | Yes |
 | `POST /manuscripts`, `PATCH /manuscripts/{id}`, `POST /submit`, `POST /withdraw`, `POST /resubmit` | No | Yes | No | No | No | No |
 | `GET /manuscripts/{id}`, `GET /versions`, `GET /versions/{v}/download` | No | Yes | Yes (masked if DA) | Yes | Yes | Yes |
 | `POST /manuscripts/{id}/assign-editor` | No | No | No | No | Yes | Yes |
@@ -169,6 +175,15 @@ Collection endpoints accept `page` (1-based, default `1`) and `page_size` (`1..1
   - `ReviewInvitationResponse` includes additive `manuscript_status` (`ManuscriptStatus`) so clients can render accurate manuscript state on invitation lists and details.
 - **Additive Display Names:** `ManuscriptResponse` includes `assigned_editor_name` (`str | null`) and `ManuscriptStatusHistoryResponse` includes `changed_by_name` (`str | null`, strictly masked to `null` under `double_anonymous` reviewer views alongside `changed_by_id` and `note`).
 - **Server-Side Unassigned Queue Filter (`GET /api/v1/journals/{journal_id}/manuscripts?unassigned_only=true`):** Filters to `assigned_editor_id IS NULL` before pagination for Chief Editors and System Admins. Combining `unassigned_only=true` with `assigned_editor_id` returns `400 Bad Request` (`code: "conflicting_queue_filters"`). For non-chief Handling Editors (who only view manuscripts assigned to themselves), `unassigned_only=true` cleanly returns an empty paginated result (`total: 0, items: []`).
+
+### Automated PDF Metadata Extraction, PDF Preflight Validation & ORCID API (09c)
+
+- **Hard PDF Preflight Validation (`422`):** Enforced on both `POST /api/v1/manuscripts/extract-metadata` and `POST /api/v1/manuscripts/{id}/versions`. Corrupted/unparseable PDFs fail with `422` (`code: "invalid_pdf_structure"`), and blank or image-only/scanned PDFs lacking a searchable text layer (`< 20` non-whitespace characters or `< 5` word tokens) fail with `422` (`code: "unextractable_pdf_text"`) with an actionable message instructing authors to export a searchable text-based PDF from LaTeX, Word, or Google Docs.
+- **Pluggable `DocumentMetadataExtractor` (`LocalDocumentMetadataExtractor`):** Combines a structured section parser (`Abstract`/`Summary`, `Title` from PDF metadata or leading document header, and `Keywords`/`Index Terms`; `extraction_method="section_parser"`) with a deterministic TF-IDF extractive-summary fallback reusing `app/adapters/similarity.py` when no explicit `Abstract` heading is found (`extraction_method="tfidf_extractive_summary"`).
+- **Optional Draft Abstract & Non-Destructive Auto-Fill:** `POST /api/v1/manuscripts` keeps `title` required while allowing `abstract` to be omitted/empty during `draft` creation (persisted as `""`) and draft updates. `POST /api/v1/manuscripts/{id}/submit` enforces a non-empty abstract (`400 abstract_required_for_submission`). Uploading `v1` in `draft` auto-fills only blank `abstract` and empty `keywords`, reporting `extracted_metadata` and `auto_filled_fields` without overwriting manual input or mutating metadata on `v2+` revision uploads.
+- **ORCID ISO 7064 Validation & Lookup (`GET /api/v1/orcid/{orcid}`):**
+  - `PATCH /api/v1/users/me` (`orcid`) and `POST/PATCH /api/v1/manuscripts` (`co_authors[*].orcid`) normalize valid ORCID identifiers (including `https://orcid.org/...` URLs and check digit `X`) to canonical `XXXX-XXXX-XXXX-XXXX` format and reject invalid formats/checksums with `422 validation_error`.
+  - `GET /api/v1/orcid/{orcid}` (authenticated via `get_current_user`, injected `OrcidLookupAdapter` via `app/api/deps.py`) validates the ISO 7064 Mod 11-2 checksum (`422 invalid_orcid` if invalid) and returns `{orcid, profile_url, verified_online, name, given_name, family_name, credit_name, affiliation, affiliations, keywords}` with graceful offline-safe fallback when `ORCID_LOOKUP_ENABLED=false` or upstream lookup fails.
 
 ---
 

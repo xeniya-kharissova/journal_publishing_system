@@ -4,8 +4,14 @@ from fastapi import APIRouter, Depends, File, Form, Query, Response, UploadFile,
 from sqlalchemy.orm import Session
 
 from app.adapters.email import EmailAdapter
+from app.adapters.metadata_extractor import DocumentMetadataExtractor
 from app.adapters.storage import StorageAdapter
-from app.api.deps import get_current_user, get_email_adapter, get_storage_adapter
+from app.api.deps import (
+    get_current_user,
+    get_email_adapter,
+    get_metadata_extractor,
+    get_storage_adapter,
+)
 from app.core.config import Settings, get_settings
 from app.core.database import get_db
 from app.core.pagination import PaginatedResponse
@@ -14,6 +20,7 @@ from app.models.user import User
 from app.schemas.manuscript import (
     AssignEditorRequest,
     DeskRejectRequest,
+    ExtractedManuscriptMetadataResponse,
     ManuscriptCreateRequest,
     ManuscriptResponse,
     ManuscriptStatusHistoryResponse,
@@ -80,6 +87,25 @@ def list_my_manuscripts(
     )
 
 
+@router.post(
+    "/extract-metadata",
+    response_model=ExtractedManuscriptMetadataResponse,
+    summary="Statelessly validate a PDF and extract bibliographic metadata",
+)
+def extract_manuscript_metadata(
+    file: UploadFile = File(..., description="Searchable manuscript PDF file."),
+    _current_user: User = Depends(get_current_user),
+    metadata_extractor: DocumentMetadataExtractor = Depends(get_metadata_extractor),
+    settings: Settings = Depends(get_settings),
+) -> ExtractedManuscriptMetadataResponse:
+    """Run PDF Preflight Validation and extract title, abstract, and keywords without writing to disk or DB."""
+    return manuscript_service.extract_manuscript_metadata(
+        file=file,
+        settings=settings,
+        metadata_extractor=metadata_extractor,
+    )
+
+
 @router.get(
     "/{manuscript_id}",
     response_model=ManuscriptResponse,
@@ -135,10 +161,11 @@ def upload_manuscript_version(
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
     storage: StorageAdapter = Depends(get_storage_adapter),
+    metadata_extractor: DocumentMetadataExtractor = Depends(get_metadata_extractor),
     settings: Settings = Depends(get_settings),
 ) -> ManuscriptVersionResponse:
-    """Upload a validated PDF as the next sequential version and extract text locally."""
-    version = manuscript_service.upload_manuscript_version(
+    """Upload a validated PDF as the next sequential version, extract text/metadata, and auto-fill blank draft fields."""
+    return manuscript_service.upload_manuscript_version(
         db,
         manuscript_id=manuscript_id,
         file=file,
@@ -146,8 +173,8 @@ def upload_manuscript_version(
         storage=storage,
         settings=settings,
         response_to_reviewers=response_to_reviewers,
+        metadata_extractor=metadata_extractor,
     )
-    return ManuscriptVersionResponse.model_validate(version)
 
 
 @router.get(

@@ -4,6 +4,7 @@ from datetime import datetime
 
 from pydantic import BaseModel, ConfigDict, EmailStr, Field, field_validator
 
+from app.core.orcid import normalize_optional_orcid
 from app.models.journal import JournalRole
 
 
@@ -32,9 +33,14 @@ class UserProfileUpdateRequest(BaseModel):
     full_name: str | None = Field(default=None, min_length=1, max_length=255)
     affiliation: str | None = Field(default=None, max_length=255)
     bio: str | None = Field(default=None, max_length=4000)
-    orcid: str | None = Field(default=None, max_length=32)
+    orcid: str | None = Field(default=None, max_length=64)
     expertise_keywords: list[str] | None = Field(default=None, max_length=50)
     max_active_reviews: int | None = Field(default=None, ge=0, le=50)
+
+    @field_validator("orcid")
+    @classmethod
+    def _validate_orcid(cls, value: str | None) -> str | None:
+        return normalize_optional_orcid(value)
 
     @field_validator("expertise_keywords")
     @classmethod

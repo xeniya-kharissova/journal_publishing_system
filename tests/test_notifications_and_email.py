@@ -71,12 +71,9 @@ class CrashingEmailAdapter(EmailAdapter):
 
 
 def _make_pdf(title: str = "Sample Manuscript") -> bytes:
-    writer = PdfWriter()
-    writer.add_blank_page(width=612, height=792)
-    writer.add_metadata({"/Title": title})
-    buf = io.BytesIO()
-    writer.write(buf)
-    return buf.getvalue()
+    from tests.pdf_helpers import build_sample_manuscript_pdf
+
+    return build_sample_manuscript_pdf(title)
 
 
 def _create_journal(

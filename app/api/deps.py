@@ -7,6 +7,11 @@ from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from sqlalchemy.orm import Session
 
 from app.adapters.email import DatabaseEmailAdapter, EmailAdapter, SmtpEmailAdapter
+from app.adapters.metadata_extractor import (
+    DocumentMetadataExtractor,
+    LocalDocumentMetadataExtractor,
+)
+from app.adapters.orcid import OrcidClient, OrcidLookupAdapter
 from app.adapters.plagiarism import LocalPlagiarismProvider, PlagiarismProvider
 from app.adapters.storage import LocalFilesystemStorageAdapter, StorageAdapter
 from app.core.config import Settings, get_settings
@@ -125,3 +130,19 @@ def get_email_adapter(
 def get_plagiarism_provider() -> PlagiarismProvider:
     """Return the configured plagiarism screening provider (pure-Python local engine by default)."""
     return LocalPlagiarismProvider()
+
+
+def get_metadata_extractor() -> DocumentMetadataExtractor:
+    """Return the configured PDF metadata extractor (deterministic local extractor by default)."""
+    return LocalDocumentMetadataExtractor()
+
+
+def get_orcid_client(
+    settings: Settings = Depends(get_settings),
+) -> OrcidLookupAdapter:
+    """Return the configured ORCID lookup adapter (offline-safe by default)."""
+    return OrcidClient(
+        enabled=settings.orcid_lookup_enabled,
+        base_url=settings.orcid_api_base_url,
+        timeout_seconds=settings.orcid_timeout_seconds,
+    )

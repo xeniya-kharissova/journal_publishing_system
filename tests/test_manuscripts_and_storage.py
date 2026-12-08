@@ -267,7 +267,7 @@ def test_update_draft_metadata_and_co_author_reordering_and_permissions(
     assert locked.json()["code"] == "manuscript_not_editable"
 
 
-def test_pdf_upload_text_extraction_versioning_and_graceful_unextractable_pdf(
+def test_pdf_upload_text_extraction_versioning_and_preflight_validation(
     client: TestClient,
     admin_headers: dict[str, str],
     register_user: Callable[..., dict[str, Any]],
@@ -312,39 +312,50 @@ def test_pdf_upload_text_extraction_versioning_and_graceful_unextractable_pdf(
     assert stored_file.is_file()
     assert stored_file.read_bytes() == pdf_v1
 
-    # Upload v2: blank PDF (valid PDF, zero extractable text) -> succeeds gracefully
-    pdf_v2 = _build_blank_pdf()
+    # Blank/image-only PDF -> rejected with 422 unextractable_pdf_text (PDF Preflight Validation)
+    blank_pdf = _build_blank_pdf()
+    blank_upload = client.post(
+        f"/api/v1/manuscripts/{manuscript_id}/versions",
+        headers=headers,
+        files={"file": ("blank_scan.pdf", blank_pdf, "application/pdf")},
+    )
+    assert blank_upload.status_code == 422, blank_upload.text
+    assert blank_upload.json()["code"] == "unextractable_pdf_text"
+
+    # Malformed PDF body starting with %PDF- -> rejected with 422 invalid_pdf_structure
+    corrupt_pdf = b"%PDF-1.4\nnot-actually-valid-xref-content"
+    corrupt_upload = client.post(
+        f"/api/v1/manuscripts/{manuscript_id}/versions",
+        headers=headers,
+        files={"file": ("corrupt_body.pdf", corrupt_pdf, "application/pdf")},
+    )
+    assert corrupt_upload.status_code == 422, corrupt_upload.text
+    assert corrupt_upload.json()["code"] == "invalid_pdf_structure"
+
+    # Valid v2 searchable PDF succeeds and increments version_number cleanly
+    pdf_v2 = _build_pdf_with_text(
+        "Revised Quantum Graph Neural Networks with Additional Experimental Benchmarks"
+    )
     upload_v2 = client.post(
         f"/api/v1/manuscripts/{manuscript_id}/versions",
         headers=headers,
-        files={"file": ("blank_scan.pdf", pdf_v2, "application/pdf")},
+        files={"file": ("paper_v2.pdf", pdf_v2, "application/pdf")},
         data={"response_to_reviewers": "Addressed formatting comments."},
     )
     assert upload_v2.status_code == 201, upload_v2.text
     v2_body = upload_v2.json()
     assert v2_body["version_number"] == 2
-    assert v2_body["extracted_text_length"] == 0
+    assert v2_body["extracted_text_length"] > 0
     assert v2_body["response_to_reviewers"] == "Addressed formatting comments."
-
-    # Upload v3: malformed PDF body starting with %PDF- -> pypdf fails internally but upload does not crash
-    corrupt_pdf = b"%PDF-1.4\nnot-actually-valid-xref-content"
-    upload_v3 = client.post(
-        f"/api/v1/manuscripts/{manuscript_id}/versions",
-        headers=headers,
-        files={"file": ("corrupt_body.pdf", corrupt_pdf, "application/pdf")},
-    )
-    assert upload_v3.status_code == 201, upload_v3.text
-    assert upload_v3.json()["version_number"] == 3
-    assert upload_v3.json()["extracted_text_length"] == 0
 
     # Inspect manuscript details and version history
     detail = client.get(f"/api/v1/manuscripts/{manuscript_id}", headers=headers)
     assert detail.status_code == 200
-    assert detail.json()["current_version_number"] == 3
+    assert detail.json()["current_version_number"] == 2
 
     history = client.get(f"/api/v1/manuscripts/{manuscript_id}/versions", headers=headers)
     assert history.status_code == 200
-    assert [v["version_number"] for v in history.json()] == [1, 2, 3]
+    assert [v["version_number"] for v in history.json()] == [1, 2]
 
 
 def test_pdf_upload_rejects_invalid_mime_signature_empty_and_oversized(
@@ -501,7 +512,7 @@ def test_download_and_inspect_access_control_matrix(
     ).json()
     manuscript_id = draft["id"]
 
-    pdf_bytes = _build_pdf_with_text("Confidential Scholarly Content v1")
+    pdf_bytes = _build_pdf_with_text("Confidential Scholarly Content Version One for Access Control Testing")
     upload = client.post(
         f"/api/v1/manuscripts/{manuscript_id}/versions",
         headers=author_headers,

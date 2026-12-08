@@ -162,6 +162,24 @@ class UnsupportedMediaTypeError(AppError):
         )
 
 
+class UnprocessableEntityError(AppError):
+    """HTTP 422 Unprocessable Content."""
+
+    def __init__(
+        self,
+        message: str,
+        *,
+        code: str = "unprocessable_entity",
+        details: Any | None = None,
+    ) -> None:
+        super().__init__(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            code=code,
+            message=message,
+            details=details,
+        )
+
+
 _HTTP_STATUS_CODE_MAP: dict[int, str] = {
     400: "bad_request",
     401: "unauthorized",

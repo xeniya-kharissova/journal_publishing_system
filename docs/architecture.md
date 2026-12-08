@@ -13,17 +13,18 @@ flowchart TD
     Client["Frontend / QA / API Clients"] --> Router["API / Router Layer (app/api/v1/)<br/>FastAPI routes, Pydantic v2 schemas, JWT & RBAC deps"]
     Router --> Service["Service Layer (app/services/)<br/>Workflow state machine, anonymity projection, quality gates, COI checks"]
     Service --> Models["Data / ORM Layer (app/models/ + alembic/)<br/>SQLAlchemy 2.0 entities, FK & unique constraints, migrations"]
-    Service --> Adapters["Adapter Layer (app/adapters/)<br/>Swappable interfaces: StorageAdapter, EmailAdapter, PlagiarismProvider (+ ORCID)"]
+    Service --> Adapters["Adapter Layer (app/adapters/)<br/>Swappable interfaces: StorageAdapter, EmailAdapter, PlagiarismProvider, DocumentMetadataExtractor, OrcidLookupAdapter"]
     Models --> DB[("SQLite (default) or PostgreSQL<br/>via DATABASE_URL")]
     Adapters --> FS["Local Filesystem Storage (./storage)"]
     Adapters --> Mail["Database Audit (default) or Optional SMTP"]
-    Adapters --> Sim["Pure-Python Similarity Core (TF-IDF + 5-gram Shingles)"]
+    Adapters --> Sim["Pure-Python Similarity Core (TF-IDF + 5-gram Shingles + Extractive Summary)"]
+    Adapters --> Orcid["ORCID ISO 7064 Validator + Optional Public API v3.0"]
 ```
 
-- **API / Router Layer (`app/api/v1/`, `app/api/deps.py`, `app/schemas/`):** Handles HTTP routing, request validation, pagination, Bearer JWT extraction, per-journal and cross-journal RBAC dependencies (`get_current_user`, `require_system_admin`, `require_chief_editor_or_admin`, `require_journal_roles`), adapter dependency factories (`get_storage_adapter`, `get_email_adapter`, `get_plagiarism_provider`), and structured JSON error envelopes. Never contains raw business rules. Application startup (`app/main.py` + `app/core/config.py`) also enforces a fail-fast production JWT secret guard when `ENVIRONMENT=production`.
-- **Service Layer (`app/services/`):** Owns all business invariants — centralized state-machine transitions (`workflow_service.py`), active-user guards and minimal-projection directory search (`user_service.py`, `journal_service.py`), editorial Self-COI recusal (`is_manuscript_author_or_coauthor` + `has_editorial_access`), round-scoped reviewer version access, role- and anonymity-aware DTO/filename projection (`manuscript_service.py`, `review_service.py`, `workflow_service.py`), review invitation cancellation, conflict-of-interest checks, acceptance quality gates including `min_reviewers` and `require_plagiarism_check` (`decision_service.py`), local plagiarism corpus construction and multi-tenant privacy enforcement (`plagiarism_service.py`), and COI-filtered workflow notifications, 15-template safe rendering, and email audit persistence (`notification_service.py`, `email_templates.py`).
+- **API / Router Layer (`app/api/v1/`, `app/api/deps.py`, `app/schemas/`):** Handles HTTP routing, request validation (including ISO 7064 ORCID normalization), pagination, Bearer JWT extraction, per-journal and cross-journal RBAC dependencies (`get_current_user`, `require_system_admin`, `require_chief_editor_or_admin`, `require_journal_roles`), adapter dependency factories (`get_storage_adapter`, `get_email_adapter`, `get_plagiarism_provider`, `get_metadata_extractor`, `get_orcid_client`), and structured JSON error envelopes. Never contains raw business rules. Application startup (`app/main.py` + `app/core/config.py`) also enforces a fail-fast production JWT secret guard when `ENVIRONMENT=production`.
+- **Service Layer (`app/services/`):** Owns all business invariants — centralized state-machine transitions (`workflow_service.py`), active-user guards and minimal-projection directory search (`user_service.py`, `journal_service.py`), hard PDF Preflight Validation (`invalid_pdf_structure` / `unextractable_pdf_text`), stateless metadata extraction and non-destructive draft auto-fill (`manuscript_service.py`), ORCID lookup validation (`orcid_service.py`), editorial Self-COI recusal (`is_manuscript_author_or_coauthor` + `has_editorial_access`), round-scoped reviewer version access, role- and anonymity-aware DTO/filename projection (`manuscript_service.py`, `review_service.py`, `workflow_service.py`), review invitation cancellation, conflict-of-interest checks, acceptance quality gates including `min_reviewers` and `require_plagiarism_check` (`decision_service.py`), local plagiarism corpus construction and multi-tenant privacy enforcement (`plagiarism_service.py`), and COI-filtered workflow notifications, 15-template safe rendering, and email audit persistence (`notification_service.py`, `email_templates.py`).
 - **Data / ORM Layer (`app/models/`, `alembic/versions/`):** Declarative SQLAlchemy 2.0 models with explicit foreign keys, unique constraints, check constraints, and portable Alembic migrations.
-- **Adapter Layer (`app/adapters/`):** Abstract interfaces with zero-cost local defaults (`LocalFilesystemStorageAdapter`, `DatabaseEmailAdapter` + optional `SmtpEmailAdapter`, `LocalPlagiarismProvider` backed by the reusable stdlib `similarity.py` core, plus upcoming `OrcidClient`) cleanly overridable in `pytest` via FastAPI dependency overrides.
+- **Adapter Layer (`app/adapters/`):** Abstract interfaces with zero-cost local defaults (`LocalFilesystemStorageAdapter`, `DatabaseEmailAdapter` + optional `SmtpEmailAdapter`, `LocalPlagiarismProvider` and `LocalDocumentMetadataExtractor` backed by the reusable stdlib `similarity.py` core, and `OrcidClient` with offline-safe fallback) cleanly overridable in `pytest` via FastAPI dependency overrides.
 
 ---
 
@@ -244,7 +245,7 @@ All transitions are enforced centrally by `app/services/workflow_service.py` and
 ```mermaid
 stateDiagram-v2
     [*] --> draft
-    draft --> submitted : author submits (requires v1 PDF)
+    draft --> submitted : author submits (requires v1 PDF + non-empty abstract)
     draft --> withdrawn : author withdraws
 
     submitted --> desk_review : editor starts desk review

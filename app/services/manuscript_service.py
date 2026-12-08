@@ -10,6 +10,11 @@ from pypdf import PdfReader
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session, selectinload
 
+from app.adapters.metadata_extractor import (
+    DocumentMetadataExtractor,
+    LocalDocumentMetadataExtractor,
+)
+from app.adapters.similarity import tokenize_raw_words
 from app.adapters.storage import StorageAdapter
 from app.core.config import Settings
 from app.core.errors import (
@@ -18,6 +23,7 @@ from app.core.errors import (
     ForbiddenError,
     NotFoundError,
     PayloadTooLargeError,
+    UnprocessableEntityError,
     UnsupportedMediaTypeError,
 )
 from app.models.decision import EditorialDecision
@@ -31,6 +37,7 @@ from app.models.manuscript import (
 from app.models.review import Review, ReviewInvitation, ReviewInvitationStatus
 from app.models.user import User
 from app.schemas.manuscript import (
+    ExtractedManuscriptMetadataResponse,
     ManuscriptAuthorInput,
     ManuscriptCreateRequest,
     ManuscriptResponse,
@@ -42,20 +49,90 @@ from app.services import journal_service
 ALLOWED_PDF_MIME_TYPES = frozenset({"application/pdf", "application/x-pdf"})
 _PDF_MAGIC_PREFIX = b"%PDF-"
 _FILENAME_SAFE_RE = re.compile(r"[^A-Za-z0-9._ -]+")
+MIN_PDF_NON_WHITESPACE_CHARS = 20
+MIN_PDF_WORD_COUNT = 5
 
 
-def extract_pdf_text(data: bytes) -> str:
-    """Extract plain text from a PDF byte stream, degrading gracefully on unreadable PDFs."""
+def validate_and_extract_pdf_text(data: bytes) -> str:
+    """Enforce hard PDF Preflight Validation (422) and extract searchable plain text."""
     try:
         reader = PdfReader(io.BytesIO(data))
+        if len(reader.pages) == 0:
+            raise ValueError("PDF contains zero pages.")
         parts: list[str] = []
         for page in reader.pages:
             text = page.extract_text() or ""
             if text.strip():
                 parts.append(text.strip())
-        return "\n\n".join(parts).strip()
-    except Exception:
-        return ""
+    except Exception as exc:
+        raise UnprocessableEntityError(
+            "The uploaded PDF is corrupted or structurally unreadable. "
+            "Please export a valid searchable text-based PDF from LaTeX, Microsoft Word, or Google Docs and try again.",
+            code="invalid_pdf_structure",
+        ) from exc
+
+    extracted_text = "\n\n".join(parts).strip()
+    non_whitespace_chars = sum(1 for ch in extracted_text if not ch.isspace())
+    word_count = len(tokenize_raw_words(extracted_text))
+    if non_whitespace_chars < MIN_PDF_NON_WHITESPACE_CHARS or word_count < MIN_PDF_WORD_COUNT:
+        raise UnprocessableEntityError(
+            "The uploaded PDF does not contain an extractable searchable text layer "
+            "(it appears to be blank or an image-only scan). "
+            "Please upload a searchable text-based PDF exported from LaTeX, Microsoft Word, or Google Docs.",
+            code="unextractable_pdf_text",
+            details={
+                "non_whitespace_chars": non_whitespace_chars,
+                "word_count": word_count,
+                "min_non_whitespace_chars": MIN_PDF_NON_WHITESPACE_CHARS,
+                "min_word_count": MIN_PDF_WORD_COUNT,
+            },
+        )
+    return extracted_text
+
+
+def _read_and_preflight_pdf_upload(file: UploadFile, settings: Settings) -> tuple[bytes, str]:
+    """Validate MIME type, size, %PDF- magic header, and PDF text-layer preflight."""
+    raw_content_type = (file.content_type or "").split(";", 1)[0].strip().lower()
+    if raw_content_type not in ALLOWED_PDF_MIME_TYPES:
+        raise UnsupportedMediaTypeError(
+            "Only PDF files (application/pdf) are accepted.",
+            code="invalid_file_type",
+            details={"content_type": file.content_type},
+        )
+
+    max_bytes = settings.max_upload_size_bytes
+    data = file.file.read(max_bytes + 1)
+    if not data:
+        raise BadRequestError(
+            "Uploaded PDF file is empty.",
+            code="empty_file",
+        )
+    if len(data) > max_bytes:
+        raise PayloadTooLargeError(
+            f"Uploaded file exceeds the maximum allowed size of {max_bytes} bytes.",
+            code="file_too_large",
+            details={"max_upload_size_bytes": max_bytes},
+        )
+    if not data.startswith(_PDF_MAGIC_PREFIX):
+        raise BadRequestError(
+            "Uploaded file does not have a valid PDF signature (%PDF-).",
+            code="invalid_pdf_signature",
+        )
+
+    extracted_text = validate_and_extract_pdf_text(data)
+    return data, extracted_text
+
+
+def extract_manuscript_metadata(
+    *,
+    file: UploadFile,
+    settings: Settings,
+    metadata_extractor: DocumentMetadataExtractor,
+) -> ExtractedManuscriptMetadataResponse:
+    """Statelessly validate an uploaded PDF and extract bibliographic metadata without persistence."""
+    data, extracted_text = _read_and_preflight_pdf_upload(file, settings)
+    extracted = metadata_extractor.extract(data, extracted_text)
+    return ExtractedManuscriptMetadataResponse.model_validate(extracted)
 
 
 def _sanitize_original_filename(raw_filename: str | None) -> str:
@@ -373,9 +450,7 @@ def update_manuscript_draft(
         manuscript.title = payload.title
 
     if "abstract" in provided:
-        if payload.abstract is None:
-            raise BadRequestError("abstract cannot be null.", code="invalid_abstract")
-        manuscript.abstract = payload.abstract
+        manuscript.abstract = payload.abstract if payload.abstract is not None else ""
 
     if "keywords" in provided:
         if payload.keywords is None:
@@ -513,8 +588,9 @@ def upload_manuscript_version(
     storage: StorageAdapter,
     settings: Settings,
     response_to_reviewers: str | None = None,
-) -> ManuscriptVersion:
-    """Validate, store, extract text from, and record a new manuscript PDF version."""
+    metadata_extractor: DocumentMetadataExtractor | None = None,
+) -> ManuscriptVersionResponse:
+    """Validate, store, extract text/metadata from, and record a new manuscript PDF version."""
     manuscript = get_manuscript_or_404(db, manuscript_id)
 
     if manuscript.submitter_id != current_user.id:
@@ -535,37 +611,15 @@ def upload_manuscript_version(
             details={"manuscript_id": manuscript_id, "status": manuscript.status},
         )
 
-    raw_content_type = (file.content_type or "").split(";", 1)[0].strip().lower()
-    if raw_content_type not in ALLOWED_PDF_MIME_TYPES:
-        raise UnsupportedMediaTypeError(
-            "Only PDF files (application/pdf) are accepted.",
-            code="invalid_file_type",
-            details={"content_type": file.content_type},
-        )
+    data, extracted_text = _read_and_preflight_pdf_upload(file, settings)
 
-    max_bytes = settings.max_upload_size_bytes
-    data = file.file.read(max_bytes + 1)
-    if not data:
-        raise BadRequestError(
-            "Uploaded PDF file is empty.",
-            code="empty_file",
-        )
-    if len(data) > max_bytes:
-        raise PayloadTooLargeError(
-            f"Uploaded file exceeds the maximum allowed size of {max_bytes} bytes.",
-            code="file_too_large",
-            details={"max_upload_size_bytes": max_bytes},
-        )
-    if not data.startswith(_PDF_MAGIC_PREFIX):
-        raise BadRequestError(
-            "Uploaded file does not have a valid PDF signature (%PDF-).",
-            code="invalid_pdf_signature",
-        )
+    extractor = metadata_extractor or LocalDocumentMetadataExtractor()
+    extracted = extractor.extract(data, extracted_text)
+    extracted_response = ExtractedManuscriptMetadataResponse.model_validate(extracted)
 
     original_filename = _sanitize_original_filename(file.filename)
     next_version = manuscript.current_version_number + 1
     file_key = f"manuscripts/{manuscript.id}/v{next_version}_{uuid4().hex}.pdf"
-    extracted_text = extract_pdf_text(data)
 
     canonical_key = storage.save_file(file_key, data)
 
@@ -585,6 +639,15 @@ def upload_manuscript_version(
     )
     manuscript.current_version_number = next_version
 
+    auto_filled_fields: list[str] = []
+    if manuscript.status == ManuscriptStatus.DRAFT.value and next_version == 1:
+        if not manuscript.abstract.strip() and extracted.abstract:
+            manuscript.abstract = extracted.abstract
+            auto_filled_fields.append("abstract")
+        if not manuscript.keywords and extracted.keywords:
+            manuscript.keywords = extracted.keywords
+            auto_filled_fields.append("keywords")
+
     db.add(version)
     db.add(manuscript)
     try:
@@ -595,7 +658,12 @@ def upload_manuscript_version(
         raise
 
     db.refresh(version)
-    return version
+    return ManuscriptVersionResponse.model_validate(version).model_copy(
+        update={
+            "extracted_metadata": extracted_response,
+            "auto_filled_fields": auto_filled_fields,
+        }
+    )
 
 
 def download_manuscript_version_for_user(

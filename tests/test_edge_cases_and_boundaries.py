@@ -149,14 +149,14 @@ def test_user_profile_exact_boundaries_succeed(
     assert res_min.status_code == 200, res_min.text
     assert res_min.json()["max_active_reviews"] == 0
 
-    # Upper bound: max_active_reviews=50, bio=4000, orcid=32, 50 keywords
+    # Upper bound: max_active_reviews=50, bio=4000, valid ORCID, 50 keywords
     res_max = client.patch(
         "/api/v1/users/me",
         headers=headers,
         json={
             "max_active_reviews": 50,
             "bio": "B" * 4000,
-            "orcid": "0" * 32,
+            "orcid": "0000-0002-1825-0097",
             "expertise_keywords": [f"topic-{i}" for i in range(50)],
         },
     )
@@ -279,8 +279,6 @@ def test_journal_workflow_config_boundaries(
         {"title": ""},                      # empty string
         {"title": "    \t\n   "},           # whitespace-only rejected by validator
         {"title": "T" * 501},               # max_length=500 + 1
-        {"abstract": ""},                   # empty string
-        {"abstract": "   \n  "},            # whitespace-only rejected by validator
         {"abstract": "A" * 20001},          # max_length=20000 + 1
         {"keywords": [f"kw{i}" for i in range(51)]},  # >50 keywords
         {

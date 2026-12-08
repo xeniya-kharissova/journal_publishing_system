@@ -5,18 +5,14 @@ from collections.abc import Callable
 from typing import Any
 
 from fastapi.testclient import TestClient
-from pypdf import PdfWriter
 from sqlalchemy.orm import Session
 
 from app.models.manuscript import Manuscript, ManuscriptStatus
+from tests.pdf_helpers import build_sample_manuscript_pdf
 
 
 def _blank_pdf() -> bytes:
-    writer = PdfWriter()
-    writer.add_blank_page(width=612, height=792)
-    buf = io.BytesIO()
-    writer.write(buf)
-    return buf.getvalue()
+    return build_sample_manuscript_pdf()
 
 
 def _create_journal(

@@ -8,8 +8,8 @@ from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 import io
 from pathlib import Path
+import textwrap
 
-from pypdf import PdfWriter
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
@@ -57,13 +57,93 @@ class SeedSummary:
     decisions: int
 
 
-def _make_sample_pdf(label: str) -> bytes:
-    """Create a valid minimal PDF byte stream with embedded metadata."""
-    writer = PdfWriter()
-    writer.add_blank_page(width=612, height=792)
-    writer.add_metadata({"/Title": label, "/Producer": "Scholarly Journal Demo Seeder"})
+def _escape_pdf_literal(value: str) -> str:
+    return value.replace("\\", "\\\\").replace("(", "\\(").replace(")", "\\)")
+
+
+def _make_sample_pdf(
+    title: str,
+    *,
+    abstract: str = "",
+    keywords: list[str] | None = None,
+    body_text: str = "",
+) -> bytes:
+    """Create a valid searchable single-page PDF with explicit Abstract and Keywords sections."""
+    sections = [title, ""]
+    if abstract.strip():
+        sections.extend(["Abstract", abstract.strip(), ""])
+    if keywords:
+        sections.extend([f"Keywords: {', '.join(keywords)}", ""])
+    sections.append("1. Introduction")
+    sections.append(
+        body_text.strip()
+        or "This demonstration manuscript evaluates reproducible scholarly workflows and peer-review validation."
+    )
+
+    logical_lines: list[str] = []
+    for raw_line in sections:
+        if not raw_line:
+            logical_lines.append("")
+            continue
+        wrapped = textwrap.wrap(
+            raw_line,
+            width=88,
+            break_long_words=True,
+            break_on_hyphens=False,
+        )
+        logical_lines.extend(wrapped or [""])
+
+    stream_lines = ["BT", "/F1 11 Tf", "50 760 Td", "14 TL"]
+    for idx, line in enumerate(logical_lines):
+        escaped = _escape_pdf_literal(line)
+        if idx == 0:
+            stream_lines.append(f"({escaped}) Tj")
+        else:
+            stream_lines.append(f"T* ({escaped}) Tj")
+    stream_lines.append("ET")
+    stream_bytes = "\n".join(stream_lines).encode("latin-1", errors="replace")
+
+    escaped_title = _escape_pdf_literal(title)
+    objects: list[bytes] = [
+        b"1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n",
+        b"2 0 obj\n<< /Type /Pages /Kids [3 0 R] /Count 1 >>\nendobj\n",
+        (
+            b"3 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] "
+            b"/Resources << /Font << /F1 4 0 R >> >> /Contents 5 0 R >>\nendobj\n"
+        ),
+        b"4 0 obj\n<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>\nendobj\n",
+        (
+            f"5 0 obj\n<< /Length {len(stream_bytes)} >>\nstream\n".encode("ascii")
+            + stream_bytes
+            + b"\nendstream\nendobj\n"
+        ),
+        (
+            f"6 0 obj\n<< /Title ({escaped_title}) /Producer (Scholarly Journal Demo Seeder) >>\nendobj\n".encode(
+                "latin-1",
+                errors="replace",
+            )
+        ),
+    ]
+
     buffer = io.BytesIO()
-    writer.write(buffer)
+    buffer.write(b"%PDF-1.4\n")
+    offsets: list[int] = []
+    for obj in objects:
+        offsets.append(buffer.tell())
+        buffer.write(obj)
+
+    xref_pos = buffer.tell()
+    buffer.write(f"xref\n0 {len(objects) + 1}\n".encode("ascii"))
+    buffer.write(b"0000000000 65535 f \n")
+    for offset in offsets:
+        buffer.write(f"{offset:010d} 00000 n \n".encode("ascii"))
+
+    buffer.write(
+        (
+            f"trailer\n<< /Size {len(objects) + 1} /Root 1 0 R /Info 6 0 R >>\n"
+            f"startxref\n{xref_pos}\n%%EOF\n"
+        ).encode("ascii")
+    )
     return buffer.getvalue()
 
 
@@ -255,7 +335,12 @@ def _get_or_create_manuscript(
     db.add(manuscript)
     db.flush()
 
-    pdf_bytes = _make_sample_pdf(title)
+    pdf_bytes = _make_sample_pdf(
+        title,
+        abstract=abstract,
+        keywords=keywords,
+        body_text=extracted_text,
+    )
     file_key = f"manuscripts/{manuscript.id}/v1_demo.pdf"
     canonical_key = storage.save_file(file_key, pdf_bytes)
 

@@ -4,6 +4,8 @@ from datetime import datetime
 
 from pydantic import BaseModel, ConfigDict, EmailStr, Field, field_validator
 
+from app.adapters.metadata_extractor import ExtractionMethod
+from app.core.orcid import normalize_optional_orcid
 from app.models.manuscript import ManuscriptStatus
 
 
@@ -29,7 +31,7 @@ class ManuscriptAuthorInput(BaseModel):
     full_name: str = Field(..., min_length=1, max_length=255)
     email: EmailStr
     affiliation: str | None = Field(default=None, max_length=255)
-    orcid: str | None = Field(default=None, max_length=32)
+    orcid: str | None = Field(default=None, max_length=64)
     is_corresponding: bool = False
     user_id: int | None = Field(default=None, ge=1)
 
@@ -46,13 +48,18 @@ class ManuscriptAuthorInput(BaseModel):
     def _normalize_email(cls, value: EmailStr) -> str:
         return str(value).strip().lower()
 
-    @field_validator("affiliation", "orcid")
+    @field_validator("affiliation")
     @classmethod
     def _clean_optional_text(cls, value: str | None) -> str | None:
         if value is None:
             return None
         stripped = value.strip()
         return stripped or None
+
+    @field_validator("orcid")
+    @classmethod
+    def _validate_orcid(cls, value: str | None) -> str | None:
+        return normalize_optional_orcid(value)
 
 
 class ManuscriptAuthorResponse(BaseModel):
@@ -76,7 +83,7 @@ class ManuscriptCreateRequest(BaseModel):
 
     journal_id: int = Field(..., ge=1)
     title: str = Field(..., min_length=1, max_length=500)
-    abstract: str = Field(..., min_length=1, max_length=20000)
+    abstract: str | None = Field(default="", max_length=20000)
     keywords: list[str] = Field(default_factory=list, max_length=50)
     subject_area: str | None = Field(default=None, max_length=255)
     co_authors: list[ManuscriptAuthorInput] = Field(default_factory=list, max_length=100)
@@ -91,11 +98,10 @@ class ManuscriptCreateRequest(BaseModel):
 
     @field_validator("abstract")
     @classmethod
-    def _validate_abstract(cls, value: str) -> str:
-        stripped = value.strip()
-        if not stripped:
-            raise ValueError("abstract cannot be blank.")
-        return stripped
+    def _validate_abstract(cls, value: str | None) -> str:
+        if value is None:
+            return ""
+        return value.strip()
 
     @field_validator("keywords")
     @classmethod
@@ -116,7 +122,7 @@ class ManuscriptUpdateRequest(BaseModel):
     """Partial update payload for a manuscript currently in draft status."""
 
     title: str | None = Field(default=None, min_length=1, max_length=500)
-    abstract: str | None = Field(default=None, min_length=1, max_length=20000)
+    abstract: str | None = Field(default=None, max_length=20000)
     keywords: list[str] | None = Field(default=None, max_length=50)
     subject_area: str | None = Field(default=None, max_length=255)
     co_authors: list[ManuscriptAuthorInput] | None = Field(default=None, max_length=100)
@@ -136,10 +142,7 @@ class ManuscriptUpdateRequest(BaseModel):
     def _validate_abstract(cls, value: str | None) -> str | None:
         if value is None:
             return None
-        stripped = value.strip()
-        if not stripped:
-            raise ValueError("abstract cannot be blank.")
-        return stripped
+        return value.strip()
 
     @field_validator("keywords")
     @classmethod
@@ -153,6 +156,20 @@ class ManuscriptUpdateRequest(BaseModel):
             return None
         stripped = value.strip()
         return stripped or None
+
+
+class ExtractedManuscriptMetadataResponse(BaseModel):
+    """Structured bibliographic metadata extracted from a validated searchable PDF."""
+
+    model_config = ConfigDict(from_attributes=True)
+
+    title: str | None = None
+    abstract: str | None = None
+    keywords: list[str] = Field(default_factory=list)
+    extraction_method: ExtractionMethod
+    confidence: float
+    warnings: list[str] = Field(default_factory=list)
+    extracted_word_count: int
 
 
 class ManuscriptVersionResponse(BaseModel):
@@ -170,6 +187,8 @@ class ManuscriptVersionResponse(BaseModel):
     response_to_reviewers: str | None
     uploaded_by_id: int | None
     created_at: datetime
+    extracted_metadata: ExtractedManuscriptMetadataResponse | None = None
+    auto_filled_fields: list[str] = Field(default_factory=list)
 
 
 class ManuscriptResponse(BaseModel):
