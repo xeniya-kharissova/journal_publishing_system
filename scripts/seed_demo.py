@@ -384,15 +384,24 @@ def _ensure_editor_invitation(
     is_automated: bool = True,
     invited_by: User | None = None,
     responded_at: datetime | None = None,
+    created_at: datetime | None = None,
 ) -> EditorInvitation:
     existing = db.scalar(
         select(EditorInvitation).where(
             EditorInvitation.manuscript_id == manuscript.id,
             EditorInvitation.editor_id == editor.id,
-            EditorInvitation.status == status.value,
         )
     )
     if existing is not None:
+        if (
+            existing.status == EditorInvitationStatus.PENDING.value
+            and existing.reminder_sent_at is None
+        ):
+            existing.due_at = due_at
+            if created_at is not None:
+                existing.created_at = created_at
+            db.add(existing)
+            db.flush()
         return existing
 
     invitation = EditorInvitation(
@@ -404,6 +413,8 @@ def _ensure_editor_invitation(
         due_at=due_at,
         responded_at=responded_at,
     )
+    if created_at is not None:
+        invitation.created_at = created_at
     db.add(invitation)
     db.flush()
     return invitation
@@ -419,6 +430,7 @@ def _ensure_invitation(
     status: ReviewInvitationStatus,
     due_at: datetime,
     responded_at: datetime | None = None,
+    created_at: datetime | None = None,
 ) -> ReviewInvitation:
     existing = db.scalar(
         select(ReviewInvitation).where(
@@ -428,6 +440,15 @@ def _ensure_invitation(
         )
     )
     if existing is not None:
+        if (
+            existing.status == ReviewInvitationStatus.PENDING.value
+            and existing.reminder_sent_at is None
+        ):
+            existing.due_at = due_at
+            if created_at is not None:
+                existing.created_at = created_at
+            db.add(existing)
+            db.flush()
         return existing
 
     invitation = ReviewInvitation(
@@ -439,6 +460,8 @@ def _ensure_invitation(
         due_at=due_at,
         responded_at=responded_at,
     )
+    if created_at is not None:
+        invitation.created_at = created_at
     db.add(invitation)
     db.flush()
     return invitation
@@ -770,12 +793,15 @@ def seed_demo_data(db: Session, storage: StorageAdapter) -> SeedSummary:
         extracted_text="Deterministic Replay for Multi-Tenant Serverless Workflows evaluation.",
         now=now,
     )
+    # Live SLA demo scenario 1: already-overdue pending EditorInvitation so a single
+    # POST /api/v1/admin/automation/run-sweep expires editor_cs and auto-invites candidate #2 (editor_ml).
     _ensure_editor_invitation(
         db,
         manuscript=ms_submitted,
         editor=editor_cs,
         status=EditorInvitationStatus.PENDING,
-        due_at=now + timedelta(days=7),
+        created_at=now - timedelta(days=9),
+        due_at=now - timedelta(days=2),
         is_automated=True,
     )
 
@@ -838,6 +864,8 @@ def seed_demo_data(db: Session, storage: StorageAdapter) -> SeedSummary:
         comments_to_author="Strong theoretical proofs; please clarify assumption A2 in Section 3.",
         confidential_comments="Confidential to editor: solid paper, recommend minor revision once second review arrives.",
     )
+    # Live SLA demo scenario 2: pending ReviewInvitation at >= 75% of its 7-day response SLA
+    # so GET /workflow-delays classifies it as 'warning' and run-sweep emits a deduplicated reviewer_reminder.
     _ensure_invitation(
         db,
         manuscript=ms_under_review,
@@ -845,7 +873,8 @@ def seed_demo_data(db: Session, storage: StorageAdapter) -> SeedSummary:
         invited_by=editor_cs,
         review_round=1,
         status=ReviewInvitationStatus.PENDING,
-        due_at=now + timedelta(days=18),
+        created_at=now - timedelta(days=6),
+        due_at=now + timedelta(days=15),
     )
 
     # (d) Revision Requested (2 completed reviews + major_revision EditorialDecision)

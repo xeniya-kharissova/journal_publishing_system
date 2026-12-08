@@ -24,7 +24,14 @@ from app.schemas.notification import (
     JournalEmailTemplateResponse,
     JournalEmailTemplateUpsertRequest,
 )
-from app.services import journal_service, matching_service, notification_service, workflow_service
+from app.schemas.sla import WorkflowDelaySeverity, WorkflowDelaysResponse
+from app.services import (
+    journal_service,
+    matching_service,
+    notification_service,
+    sla_service,
+    workflow_service,
+)
 
 router = APIRouter(prefix="/journals", tags=["Journals & RBAC"])
 
@@ -308,4 +315,33 @@ def upsert_journal_email_template(
         journal_id=journal_id,
         raw_event_type=event_type,
         payload=payload,
+    )
+
+
+@router.get(
+    "/{journal_id}/workflow-delays",
+    response_model=WorkflowDelaysResponse,
+    summary="Monitor SLA workflow delays (Chief Editor, Handling Editor, or System Admin)",
+)
+def get_journal_workflow_delays(
+    journal_id: int,
+    severity: WorkflowDelaySeverity | None = Query(
+        default=None,
+        description="Optional severity filter ('warning' for >=75% SLA, 'overdue' for >100% SLA).",
+    ),
+    actor: User = Depends(
+        require_journal_roles(JournalRole.CHIEF_EDITOR, JournalRole.HANDLING_EDITOR)
+    ),
+    db: Session = Depends(get_db),
+) -> WorkflowDelaysResponse:
+    """Return active manuscripts and open invitations classified as warning or overdue against SLA thresholds.
+
+    Chief Editors and System Admins view all delays in the journal; Handling Editors are scoped
+    to manuscripts assigned to themselves. Summary counts reflect all scoped warnings/overdue items.
+    """
+    return sla_service.get_journal_workflow_delays(
+        db,
+        journal_id=journal_id,
+        current_user=actor,
+        severity_filter=severity,
     )

@@ -125,6 +125,7 @@ def transition_manuscript_status(
     now = datetime.now(UTC)
     manuscript.status = to_status.value
     manuscript.stage_entered_at = now
+    manuscript.last_reminder_sent_at = None
 
     if to_status == ManuscriptStatus.SUBMITTED and manuscript.submitted_at is None:
         manuscript.submitted_at = now

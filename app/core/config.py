@@ -50,6 +50,8 @@ class Settings(BaseSettings):
     orcid_api_base_url: str = "https://pub.orcid.org/v3.0"
     orcid_timeout_seconds: float = 10.0
 
+    automation_sweep_interval_seconds: int = 300
+
     def validate_runtime_security(self) -> None:
         """Fail fast if production starts with an empty or default development JWT secret."""
         if self.environment.strip().lower() != "production":

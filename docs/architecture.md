@@ -30,7 +30,7 @@ flowchart TD
 
 ## 2. Entity-Relationship Diagram (ERD)
 
-Matches the live Alembic schema through revision `0010_add_editor_invitations_and_automation_config`:
+Matches the live Alembic schema through revision `0011_add_sla_reminder_tracking_columns`:
 
 ```mermaid
 erDiagram
@@ -101,6 +101,7 @@ erDiagram
         int current_version_number
         int current_review_round
         datetime stage_entered_at
+        datetime last_reminder_sent_at
         datetime submitted_at
         datetime decided_at
         datetime published_at
@@ -149,6 +150,7 @@ erDiagram
         string status
         int invited_by_id FK
         datetime due_at
+        datetime reminder_sent_at
         datetime responded_at
         text decline_reason
     }
@@ -244,6 +246,7 @@ erDiagram
         int invited_by_id FK
         bool is_automated
         datetime due_at
+        datetime reminder_sent_at
         datetime responded_at
         text decline_reason
         datetime created_at

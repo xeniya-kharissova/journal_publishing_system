@@ -50,7 +50,7 @@ Every `4xx` and `5xx` response returns the same JSON envelope:
 | --- | --- | --- |
 | `400` | `bad_request`, `user_inactive`, `invalid_search_query`, `conflicting_queue_filters`, `invalid_reviewer`, `revised_version_required`, `manuscript_version_required`, `abstract_required_for_submission`, `invalid_email_template_event_type` | Business precondition failed on input |
 | `401` | `unauthorized`, `invalid_credentials`, `invalid_token` | Missing, expired, or invalid JWT |
-| `403` | `forbidden`, `journal_role_required`, `chief_editor_or_admin_required`, `chief_editor_required`, `quality_gate_override_forbidden`, `manuscript_access_forbidden`, `manuscript_version_access_forbidden`, `notification_access_forbidden`, `plagiarism_access_forbidden`, `technical_checks_access_forbidden` | Authenticated user lacks required role, ownership, or round-scoped access (or is recused due to Self-COI) |
+| `403` | `forbidden`, `journal_role_required`, `chief_editor_or_admin_required`, `chief_editor_required`, `quality_gate_override_forbidden`, `manuscript_access_forbidden`, `manuscript_version_access_forbidden`, `notification_access_forbidden`, `plagiarism_access_forbidden`, `technical_checks_access_forbidden`, `global_sweep_forbidden`, `sla_sweep_forbidden` | Authenticated user lacks required role, ownership, or round-scoped access (or is recused due to Self-COI) |
 | `404` | `not_found`, `manuscript_not_found`, `manuscript_version_not_found`, `journal_not_found`, `notification_not_found`, `plagiarism_report_not_found` | Resource does not exist |
 | `409` | `conflict`, `invalid_status_transition`, `editor_conflict_of_interest`, `reviewer_conflict_of_interest`, `duplicate_review_invitation`, `invitation_not_cancellable`, `quality_gate_not_met`, `technical_check_failed` | State conflict, duplicate, COI, or quality gate failure |
 | `413` | `file_too_large` | Uploaded PDF exceeds `MAX_UPLOAD_SIZE_BYTES` (20 MB) |
@@ -126,6 +126,8 @@ Collection endpoints accept `page` (1-based, default `1`) and `page_size` (`1..1
 | `GET /manuscripts/{id}/technical-checks` | No | Yes | No | Yes (non-COI) | Yes (non-COI) | Yes |
 | `GET /manuscripts/{id}/recommended-editors` | No | No | No | No | Yes (non-COI) | Yes |
 | `GET /manuscripts/{id}/recommended-reviewers` | No | No | No | Yes (non-COI) | Yes (non-COI) | Yes |
+| `POST /admin/automation/run-sweep` | No | No | No | No | Yes (own `journal_id`) | Yes (global or `journal_id`) |
+| `GET /journals/{id}/workflow-delays` | No | No | No | Yes (assigned only) | Yes | Yes |
 
 ### Additional Integration Contracts (Sprint 2 P0)
 
@@ -230,6 +232,21 @@ Collection endpoints accept `page` (1-based, default `1`) and `page_size` (`1..1
   - On `POST /api/v1/review-invitations/{id}/decline`: when `auto_invite_reviewers=true` and active invitations drop below `min_reviewers`, immediately auto-invites the next ranked eligible reviewer (or escalates to the Handling Editor if exhausted).
   - On `POST /api/v1/manuscripts/{id}/resubmit`: auto-runs plagiarism screening on the new version (if enabled) and prioritizes re-inviting previous-round completed reviewers while backfilling open slots up to `min_reviewers` (if `auto_invite_reviewers=true`).
   - On `POST /api/v1/review-invitations/{id}/review`: once completed reviews in the current round reach `min_reviewers` (emitted once per round), dispatches `reviews_quorum_reached` to the Handling Editor with mean criterion scores and recommendation counts—preserving the **Human-in-the-Loop Editorial Boundary** (never auto-issuing decisions). Manual `POST /assign-editor` and `POST /invitations` remain fully backwards-compatible.
+
+### SLA Automation Sweep, Auto-Reminders, Auto-Expiry & Workflow-Delay Dashboard (10c)
+
+- **Idempotent SLA Automation Sweep (`run_sla_sweep`):**
+  - Driven automatically by an optional zero-cost in-process `asyncio` background task inside FastAPI `lifespan` controlled by `AUTOMATION_SWEEP_INTERVAL_SECONDS` (default `300` seconds in dev/prod; `0` / disabled in automated test environments), wrapped in defensive error handling so transient DB errors never crash the server.
+  - Triggerable on demand via `POST /api/v1/admin/automation/run-sweep?journal_id=<optional>` (System Admin for global or single-journal sweep; journal Chief Editor strictly scoped to their own `journal_id`; `403` otherwise), returning `{journal_id, ran_at, reminders_sent, editor_invitations_expired, editor_reassignments_created, review_invitations_expired, reviewer_reassignments_created, escalations_sent}`.
+  - Executes four idempotent operational actions per pass without ever auto-making academic decisions:
+    1. **Auto-Expire & Auto-Reassign Editor Invitations:** Transitions overdue `pending` `EditorInvitation`s past `due_at` to `status="expired"` and immediately invokes `10b`'s auto-matcher to invite the next ranked COI-free Handling Editor (or escalates to COI-filtered Chief Editors when the pool is exhausted).
+    2. **Auto-Expire & Auto-Reassign Review Invitations:** Transitions overdue `pending` `ReviewInvitation`s past `min(created_at + reviewer_invitation_response_days, due_at)` to `status="expired"` and immediately backfills up to `min_reviewers` (or escalates to the Handling Editor if exhausted).
+    3. **Deduplicated Approaching-Deadline Reminders (`>= 75%` SLA elapsed, not yet expired):** Dispatches `editor_reminder`, `reviewer_reminder`, and `author_revision_reminder` through the 17-event notification & per-journal email template pipeline (strictly `double_anonymous`-safe) and records `reminder_sent_at` / `last_reminder_sent_at` so repeated sweeps never emit duplicates.
+    4. **Overdue Stage Escalation (`> 100%` SLA elapsed):** Emits deduplicated escalation alerts for overdue active manuscripts and accepted reviews without altering manuscript academic status.
+- **Workflow-Delay Monitoring Dashboard (`GET /api/v1/journals/{journal_id}/workflow-delays?severity=warning|overdue`):**
+  - Accessible to the journal's Chief Editor, System Admin, and Handling Editors (strictly scoped to manuscripts assigned to the calling Handling Editor; `403 Forbidden` to authors, reviewers, and editors from other journals).
+  - Evaluates all active non-terminal manuscripts (`submitted`, `desk_review`, `under_review`, `revision_requested`), pending `EditorInvitation`s, and active (`pending`/`accepted`) `ReviewInvitation`s against the journal's SLA thresholds, classifying `warning` (`>= 75%`) and `overdue` (`> 100%`), omitting `on_track` and terminal manuscripts.
+  - Sorted by urgency (`overdue` first, highest `days_overdue` descending), returning `{journal_id, total_warnings, total_overdue, items}` where each item contains flat frontend-ready fields (`manuscript_id`, `manuscript_title`, `stage_or_status`, `assignee_name`, `days_elapsed`, `sla_days`, `days_overdue`, `severity`, `target_type`, `target_id`, `suggested_actions`).
 
 ---
 

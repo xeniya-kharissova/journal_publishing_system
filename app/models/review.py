@@ -78,6 +78,10 @@ class ReviewInvitation(Base):
         DateTime(timezone=True),
         nullable=False,
     )
+    reminder_sent_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True),
+        nullable=True,
+    )
     responded_at: Mapped[datetime | None] = mapped_column(
         DateTime(timezone=True),
         nullable=True,

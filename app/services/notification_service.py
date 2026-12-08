@@ -657,6 +657,87 @@ def notify_reviews_quorum_reached(
     )
 
 
+def notify_editor_reminder(
+    db: Session,
+    *,
+    manuscript: Manuscript,
+    recipients: Iterable[User | None],
+    due_at: datetime,
+    days_overdue: float = 0.0,
+    entity_type: str = "manuscript",
+    entity_id: int | None = None,
+    email_adapter: EmailAdapter | None = None,
+) -> list[Notification]:
+    """Event 14: editor_reminder -> invited/assigned editor or Chief Editors."""
+    context = _base_manuscript_context(db, manuscript)
+    context["due_at"] = due_at.strftime("%Y-%m-%d")
+    context["days_overdue"] = f"{max(0.0, float(days_overdue)):.1f}"
+    return dispatch_workflow_event(
+        db,
+        journal_id=manuscript.journal_id,
+        event_type=NotificationEventType.EDITOR_REMINDER,
+        recipients=recipients,
+        context=context,
+        entity_type=entity_type,
+        entity_id=entity_id if entity_id is not None else manuscript.id,
+        email_adapter=email_adapter,
+    )
+
+
+def notify_reviewer_reminder(
+    db: Session,
+    *,
+    invitation: ReviewInvitation,
+    due_at: datetime | None = None,
+    days_overdue: float = 0.0,
+    email_adapter: EmailAdapter | None = None,
+) -> list[Notification]:
+    """Event 15: reviewer_reminder -> invited/accepted reviewer (strictly double-anonymous safe)."""
+    manuscript = invitation.manuscript
+    reviewer = invitation.reviewer or db.get(User, invitation.reviewer_id)
+    effective_due = due_at or invitation.due_at
+    context = _base_manuscript_context(db, manuscript)
+    context["review_round"] = invitation.review_round
+    context["due_at"] = effective_due.strftime("%Y-%m-%d")
+    context["days_overdue"] = f"{max(0.0, float(days_overdue)):.1f}"
+    return dispatch_workflow_event(
+        db,
+        journal_id=manuscript.journal_id,
+        event_type=NotificationEventType.REVIEWER_REMINDER,
+        recipients=[reviewer],
+        context=context,
+        entity_type="review_invitation",
+        entity_id=invitation.id,
+        email_adapter=email_adapter,
+    )
+
+
+def notify_author_revision_reminder(
+    db: Session,
+    *,
+    manuscript: Manuscript,
+    due_at: datetime,
+    days_overdue: float = 0.0,
+    email_adapter: EmailAdapter | None = None,
+) -> list[Notification]:
+    """Event 16: author_revision_reminder -> submitting author (strictly double-anonymous safe)."""
+    author = db.get(User, manuscript.submitter_id)
+    context = _base_manuscript_context(db, manuscript)
+    context["review_round"] = manuscript.current_review_round
+    context["due_at"] = due_at.strftime("%Y-%m-%d")
+    context["days_overdue"] = f"{max(0.0, float(days_overdue)):.1f}"
+    return dispatch_workflow_event(
+        db,
+        journal_id=manuscript.journal_id,
+        event_type=NotificationEventType.AUTHOR_REVISION_REMINDER,
+        recipients=[author],
+        context=context,
+        entity_type="manuscript",
+        entity_id=manuscript.id,
+        email_adapter=email_adapter,
+    )
+
+
 def notify_manual_escalation(
     db: Session,
     *,

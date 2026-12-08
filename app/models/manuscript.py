@@ -99,6 +99,10 @@ class Manuscript(Base):
         default=_utcnow,
         server_default=func.now(),
     )
+    last_reminder_sent_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True),
+        nullable=True,
+    )
     submitted_at: Mapped[datetime | None] = mapped_column(
         DateTime(timezone=True),
         nullable=True,
