@@ -1,28 +1,17 @@
 """Isolated negative HTTP tests for Auth, RBAC, File Uploads, and Pagination Boundaries (Ticket 07d)."""
 
-import io
 import json
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
-
 import pytest
 from fastapi.testclient import TestClient
-from pypdf import PdfWriter
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.models.manuscript import ManuscriptVersion
-
-
-def _build_valid_pdf() -> bytes:
-    """Create a minimal valid single-page PDF byte payload."""
-    writer = PdfWriter()
-    writer.add_blank_page(width=612, height=792)
-    buffer = io.BytesIO()
-    writer.write(buffer)
-    return buffer.getvalue()
+from tests.pdf_helpers import build_sample_manuscript_pdf
 
 
 def _create_journal(
@@ -154,22 +143,21 @@ def test_malformed_or_wrong_type_bearer_tokens_return_401(
     register_user(email="token.user@university.edu", password="TokenPassword123!")
     tokens = login_user(email="token.user@university.edu", password="TokenPassword123!")
 
-
-# Completely malformed JWT
+    # Completely malformed JWT
     malformed = client.get(
         "/api/v1/users/me",
         headers={"Authorization": "Bearer not.a.valid.jwt"},
     )
     _assert_error_envelope(malformed, status_code=401)
 
-# Refresh token presented where an access token is required
+    # Refresh token presented where an access token is required
     wrong_token_type = client.get(
         "/api/v1/users/me",
         headers={"Authorization": f"Bearer {tokens['refresh_token']}"},
     )
     _assert_error_envelope(wrong_token_type, status_code=401)
 
-# Access token presented to the refresh endpoint
+    # Access token presented to the refresh endpoint
     access_on_refresh = client.post(
         "/api/v1/auth/refresh",
         json={"refresh_token": tokens["access_token"]},
@@ -268,21 +256,28 @@ def test_unauthorized_pdf_download_returns_403_for_unrelated_users_and_401_for_a
     upload = client.post(
         f"/api/v1/manuscripts/{manuscript_id}/versions",
         headers=submitter_headers,
-        files={"file": ("restricted.pdf", _build_valid_pdf(), "application/pdf")},
+        files={
+            "file": (
+                "restricted.pdf",
+                build_sample_manuscript_pdf("Restricted Manuscript PDF"),
+                "application/pdf",
+            )
+        },
     )
     assert upload.status_code == 201
 
-    download_url = f"/api/v1/manuscripts/{manuscript_id}/versions/1/download"
+    version_id = upload.json()["id"]
+    download_url = f"/api/v1/manuscripts/{manuscript_id}/versions/{version_id}/download"
 
     # Unauthenticated request -> 401
     anon_resp = client.get(download_url)
     _assert_error_envelope(anon_resp, status_code=401)
 
     # Unrelated author, unassigned handling editor in same journal, and chief editor of another journal -> 403
-    for label, headers in [
-        ("unrelated_author", auth_headers_for(email=unrelated_author["email"])),
-        ("unassigned_handling_editor", auth_headers_for(email=unassigned_he["email"])),
-        ("other_journal_chief_editor", auth_headers_for(email=other_journal_chief["email"])),
+    for headers in [
+        auth_headers_for(email=unrelated_author["email"]),
+        auth_headers_for(email=unassigned_he["email"]),
+        auth_headers_for(email=other_journal_chief["email"]),
     ]:
         resp = client.get(download_url, headers=headers)
         _assert_error_envelope(resp, status_code=403, code="manuscript_access_forbidden")
@@ -405,11 +400,7 @@ def test_cross_role_journal_management_and_membership_denials_return_403(
     author_a_headers = auth_headers_for(email=author_a["email"])
 
     # 1) Handling Editor, Reviewer, and Author cannot assign roles or modify workflow config in Journal A
-    for label, headers in [
-        ("handling_editor", he_a_headers),
-        ("reviewer", rev_a_headers),
-        ("author", author_a_headers),
-    ]:
+    for headers in [he_a_headers, rev_a_headers, author_a_headers]:
         add_member = client.post(
             f"/api/v1/journals/{journal_a['id']}/members",
             headers=headers,
@@ -446,12 +437,7 @@ def test_cross_role_journal_management_and_membership_denials_return_403(
     _assert_error_envelope(cross_wf, status_code=403)
 
     # 3) Non-admin roles (including Chief Editor) cannot access platform /admin/users endpoints
-    for label, headers in [
-        ("chief_editor", chief_a_headers),
-        ("handling_editor", he_a_headers),
-        ("reviewer", rev_a_headers),
-        ("author", author_a_headers),
-    ]:
+    for headers in [chief_a_headers, he_a_headers, rev_a_headers, author_a_headers]:
         admin_list = client.get("/api/v1/admin/users", headers=headers)
         _assert_error_envelope(admin_list, status_code=403, code="admin_required")
 
@@ -479,17 +465,22 @@ def test_cross_role_manuscript_version_upload_denied_for_non_submitter(
     )
     manuscript_id = draft["id"]
 
-    for label, headers in [
-        ("chief_editor", auth_headers_for(email=chief["email"])),
-        ("other_author", auth_headers_for(email=other_author["email"])),
+    for headers in [
+        auth_headers_for(email=chief["email"]),
+        auth_headers_for(email=other_author["email"]),
     ]:
         resp = client.post(
             f"/api/v1/manuscripts/{manuscript_id}/versions",
             headers=headers,
-            files={"file": ("hijack.pdf", _build_valid_pdf(), "application/pdf")},
+            files={
+                "file": (
+                    "hijack.pdf",
+                    build_sample_manuscript_pdf("Hijack Attempt Manuscript"),
+                    "application/pdf",
+                )
+            },
         )
         _assert_error_envelope(resp, status_code=403)
-
 
 
 def test_spoofed_pdf_magic_bytes_returns_400_and_persists_nothing(
