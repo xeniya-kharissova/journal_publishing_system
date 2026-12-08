@@ -1,9 +1,11 @@
-﻿"""Isolated negative HTTP tests for Auth, RBAC, File Uploads, and Pagination Boundaries (Ticket 07d)."""
+"""Isolated negative HTTP tests for Auth, RBAC, File Uploads, and Pagination Boundaries (Ticket 07d)."""
 
 import io
+import json
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
+
 
 import pytest
 from fastapi.testclient import TestClient
@@ -61,6 +63,65 @@ def _assign_role(
     return resp.json()
 
 
+def _assert_error_envelope(
+    resp: Any,
+    *,
+    status_code: int,
+    code: str | None = None,
+    detail_substring: str | None = None,
+) -> dict[str, Any]:
+    """Assert HTTP status code and the uniform {code, message, details} error envelope."""
+    assert resp.status_code == status_code, (
+        f"Expected HTTP {status_code}, got {resp.status_code}: {resp.text}"
+    )
+    payload = resp.json()
+    assert isinstance(payload, dict), f"Expected JSON object error envelope, got {type(payload)!r}"
+    assert set(payload.keys()) == {"code", "message", "details"}, (
+        f"Unexpected error envelope keys: {set(payload.keys())}"
+    )
+    assert isinstance(payload["code"], str) and payload["code"].strip(), (
+        f"Expected non-empty string 'code', got {payload['code']!r}"
+    )
+    if code is not None:
+        assert payload["code"] == code, f"Expected error code {code!r}, got {payload['code']!r}"
+    assert isinstance(payload["message"], str) and payload["message"].strip(), (
+        f"Expected non-empty string 'message', got {payload['message']!r}"
+    )
+    assert payload["details"] is None or isinstance(payload["details"], (list, dict)), (
+        f"Expected None, list, or dict 'details', got {type(payload['details'])!r}"
+    )
+    if detail_substring is not None:
+        assert payload["details"] is not None, (
+            f"Expected structured 'details' containing {detail_substring!r}, got None"
+        )
+        serialized_details = json.dumps(payload["details"])
+        assert detail_substring in serialized_details, (
+            f"Expected {detail_substring!r} in error details, got {serialized_details}"
+        )
+    return payload
+
+
+def _create_draft(
+    client: TestClient,
+    headers: dict[str, str],
+    *,
+    journal_id: int,
+    title: str,
+    abstract: str,
+) -> dict[str, Any]:
+    resp = client.post(
+        "/api/v1/manuscripts",
+        headers=headers,
+        json={
+            "journal_id": journal_id,
+            "title": title,
+            "abstract": abstract,
+        },
+    )
+    assert resp.status_code == 201, resp.text
+    return resp.json()
+
+
 # ---------------------------------------------------------------------------
 # 1. Authentication Negative Cases (401)
 # ---------------------------------------------------------------------------
@@ -76,13 +137,13 @@ def test_invalid_login_credentials_return_401(
         "/api/v1/auth/login",
         json={"email": "alice.auth@university.edu", "password": "WrongPassword999!"},
     )
-    assert wrong_password.status_code == 401
+    _assert_error_envelope(wrong_password, status_code=401)
 
     unknown_email = client.post(
         "/api/v1/auth/login",
         json={"email": "nonexistent.user@university.edu", "password": "CorrectPassword123!"},
     )
-    assert unknown_email.status_code == 401
+    _assert_error_envelope(unknown_email, status_code=401)
 
 
 def test_malformed_or_wrong_type_bearer_tokens_return_401(
@@ -93,26 +154,27 @@ def test_malformed_or_wrong_type_bearer_tokens_return_401(
     register_user(email="token.user@university.edu", password="TokenPassword123!")
     tokens = login_user(email="token.user@university.edu", password="TokenPassword123!")
 
-    # Completely malformed JWT
+
+# Completely malformed JWT
     malformed = client.get(
         "/api/v1/users/me",
         headers={"Authorization": "Bearer not.a.valid.jwt"},
     )
-    assert malformed.status_code == 401
+    _assert_error_envelope(malformed, status_code=401)
 
-    # Refresh token presented where an access token is required
+# Refresh token presented where an access token is required
     wrong_token_type = client.get(
         "/api/v1/users/me",
         headers={"Authorization": f"Bearer {tokens['refresh_token']}"},
     )
-    assert wrong_token_type.status_code == 401
+    _assert_error_envelope(wrong_token_type, status_code=401)
 
-    # Access token presented to the refresh endpoint
+# Access token presented to the refresh endpoint
     access_on_refresh = client.post(
         "/api/v1/auth/refresh",
         json={"refresh_token": tokens["access_token"]},
     )
-    assert access_on_refresh.status_code == 401
+    _assert_error_envelope(access_on_refresh, status_code=401)
 
 
 # ---------------------------------------------------------------------------
@@ -142,24 +204,21 @@ def test_deactivated_user_login_refresh_and_bearer_access_return_403(
         "/api/v1/auth/login",
         json={"email": "suspended@university.edu", "password": "ValidPassword123!"},
     )
-    assert login_res.status_code == 403
-    assert login_res.json()["code"] == "account_deactivated"
+    _assert_error_envelope(login_res, status_code=403, code="account_deactivated")
 
     # 2) Refresh blocked with 403
     refresh_res = client.post(
         "/api/v1/auth/refresh",
         json={"refresh_token": tokens["refresh_token"]},
     )
-    assert refresh_res.status_code == 403
-    assert refresh_res.json()["code"] == "account_deactivated"
+    _assert_error_envelope(refresh_res, status_code=403, code="account_deactivated")
 
     # 3) Existing access token blocked with 403
     me_res = client.get(
         "/api/v1/users/me",
         headers={"Authorization": f"Bearer {tokens['access_token']}"},
     )
-    assert me_res.status_code == 403
-    assert me_res.json()["code"] == "account_deactivated"
+    _assert_error_envelope(me_res, status_code=403, code="account_deactivated")
 
 
 # ---------------------------------------------------------------------------
@@ -197,15 +256,13 @@ def test_unauthorized_pdf_download_returns_403_for_unrelated_users_and_401_for_a
     )
 
     submitter_headers = auth_headers_for(email=submitter["email"])
-    draft = client.post(
-        "/api/v1/manuscripts",
-        headers=submitter_headers,
-        json={
-            "journal_id": journal_1["id"],
-            "title": "Restricted Manuscript PDF",
-            "abstract": "Testing strict PDF download authorization.",
-        },
-    ).json()
+    draft = _create_draft(
+        client,
+        submitter_headers,
+        journal_id=journal_1["id"],
+        title="Restricted Manuscript PDF",
+        abstract="Testing strict PDF download authorization.",
+    )
     manuscript_id = draft["id"]
 
     upload = client.post(
@@ -219,7 +276,7 @@ def test_unauthorized_pdf_download_returns_403_for_unrelated_users_and_401_for_a
 
     # Unauthenticated request -> 401
     anon_resp = client.get(download_url)
-    assert anon_resp.status_code == 401
+    _assert_error_envelope(anon_resp, status_code=401)
 
     # Unrelated author, unassigned handling editor in same journal, and chief editor of another journal -> 403
     for label, headers in [
@@ -228,8 +285,7 @@ def test_unauthorized_pdf_download_returns_403_for_unrelated_users_and_401_for_a
         ("other_journal_chief_editor", auth_headers_for(email=other_journal_chief["email"])),
     ]:
         resp = client.get(download_url, headers=headers)
-        assert resp.status_code == 403, f"Expected 403 for {label}, got {resp.status_code}: {resp.text}"
-        assert resp.json()["code"] == "manuscript_access_forbidden"
+        _assert_error_envelope(resp, status_code=403, code="manuscript_access_forbidden")
 
 
 # ---------------------------------------------------------------------------
@@ -261,15 +317,13 @@ def test_non_pdf_upload_returns_415_and_persists_nothing(
     author = register_user(email="uploader@university.edu")
     headers = auth_headers_for(email=author["email"])
 
-    draft = client.post(
-        "/api/v1/manuscripts",
-        headers=headers,
-        json={
-            "journal_id": journal["id"],
-            "title": "Upload Validation Test Manuscript",
-            "abstract": "Testing rejection of non-PDF uploads.",
-        },
-    ).json()
+    draft = _create_draft(
+        client,
+        headers,
+        journal_id=journal["id"],
+        title="Upload Validation Test Manuscript",
+        abstract="Testing rejection of non-PDF uploads.",
+    )
     manuscript_id = draft["id"]
 
     resp = client.post(
@@ -277,7 +331,7 @@ def test_non_pdf_upload_returns_415_and_persists_nothing(
         headers=headers,
         files={"file": (filename, payload, declared_mime)},
     )
-    assert resp.status_code == 415, f"Expected 415 for {filename}, got {resp.status_code}: {resp.text}"
+    _assert_error_envelope(resp, status_code=415)
 
     # Verify no version record or orphaned file was written
     versions = db_session.scalars(
@@ -309,13 +363,13 @@ def test_pagination_page_size_above_100_returns_422(
     headers = admin_headers if needs_admin else {}
 
     over_max = client.get(f"{endpoint}?page=1&page_size=101", headers=headers)
-    assert over_max.status_code == 422, f"{endpoint} page_size=101 returned {over_max.status_code}"
+    _assert_error_envelope(over_max, status_code=422, detail_substring="page_size")
 
     zero_size = client.get(f"{endpoint}?page=1&page_size=0", headers=headers)
-    assert zero_size.status_code == 422, f"{endpoint} page_size=0 returned {zero_size.status_code}"
+    _assert_error_envelope(zero_size, status_code=422, detail_substring="page_size")
 
     zero_page = client.get(f"{endpoint}?page=0&page_size=20", headers=headers)
-    assert zero_page.status_code == 422, f"{endpoint} page=0 returned {zero_page.status_code}"
+    _assert_error_envelope(zero_page, status_code=422, detail_substring="page")
 
 
 # ---------------------------------------------------------------------------
@@ -361,20 +415,20 @@ def test_cross_role_journal_management_and_membership_denials_return_403(
             headers=headers,
             json={"user_id": candidate["id"], "role": "reviewer"},
         )
-        assert add_member.status_code == 403, f"Expected 403 for {label} adding member"
+        _assert_error_envelope(add_member, status_code=403)
 
         del_member = client.delete(
             f"/api/v1/journals/{journal_a['id']}/members/{author_membership['id']}",
             headers=headers,
         )
-        assert del_member.status_code == 403, f"Expected 403 for {label} deleting member"
+        _assert_error_envelope(del_member, status_code=403)
 
         patch_wf = client.patch(
             f"/api/v1/journals/{journal_a['id']}/workflow-config",
             headers=headers,
             json={"min_reviewers": 1},
         )
-        assert patch_wf.status_code == 403, f"Expected 403 for {label} updating workflow config"
+        _assert_error_envelope(patch_wf, status_code=403)
 
     # 2) Chief Editor of Journal A cannot manage members or workflow config in Journal B
     cross_add = client.post(
@@ -382,14 +436,14 @@ def test_cross_role_journal_management_and_membership_denials_return_403(
         headers=chief_a_headers,
         json={"user_id": candidate["id"], "role": "reviewer"},
     )
-    assert cross_add.status_code == 403
+    _assert_error_envelope(cross_add, status_code=403)
 
     cross_wf = client.patch(
         f"/api/v1/journals/{journal_b['id']}/workflow-config",
         headers=chief_a_headers,
         json={"min_reviewers": 1},
     )
-    assert cross_wf.status_code == 403
+    _assert_error_envelope(cross_wf, status_code=403)
 
     # 3) Non-admin roles (including Chief Editor) cannot access platform /admin/users endpoints
     for label, headers in [
@@ -399,8 +453,7 @@ def test_cross_role_journal_management_and_membership_denials_return_403(
         ("author", author_a_headers),
     ]:
         admin_list = client.get("/api/v1/admin/users", headers=headers)
-        assert admin_list.status_code == 403, f"Expected 403 for {label} on /admin/users"
-        assert admin_list.json()["code"] == "admin_required"
+        _assert_error_envelope(admin_list, status_code=403, code="admin_required")
 
 
 def test_cross_role_manuscript_version_upload_denied_for_non_submitter(
@@ -417,15 +470,13 @@ def test_cross_role_manuscript_version_upload_denied_for_non_submitter(
     _assign_role(client, admin_headers, journal_id=journal["id"], user_id=chief["id"], role="chief_editor")
 
     author_headers = auth_headers_for(email=author["email"])
-    draft = client.post(
-        "/api/v1/manuscripts",
-        headers=author_headers,
-        json={
-            "journal_id": journal["id"],
-            "title": "Author-Only Version Upload Manuscript",
-            "abstract": "Only the submitting author may upload new manuscript versions.",
-        },
-    ).json()
+    draft = _create_draft(
+        client,
+        author_headers,
+        journal_id=journal["id"],
+        title="Author-Only Version Upload Manuscript",
+        abstract="Only the submitting author may upload new manuscript versions.",
+    )
     manuscript_id = draft["id"]
 
     for label, headers in [
@@ -437,7 +488,7 @@ def test_cross_role_manuscript_version_upload_denied_for_non_submitter(
             headers=headers,
             files={"file": ("hijack.pdf", _build_valid_pdf(), "application/pdf")},
         )
-        assert resp.status_code == 403, f"Expected 403 for {label} uploading version, got {resp.status_code}"
+        _assert_error_envelope(resp, status_code=403)
 
 
 
@@ -453,15 +504,13 @@ def test_spoofed_pdf_magic_bytes_returns_400_and_persists_nothing(
     author = register_user(email="spoof.author@university.edu")
     headers = auth_headers_for(email=author["email"])
 
-    draft = client.post(
-        "/api/v1/manuscripts",
-        headers=headers,
-        json={
-            "journal_id": journal["id"],
-            "title": "Spoofed PDF Header Test Manuscript",
-            "abstract": "Testing rejection of fake PDF magic bytes.",
-        },
-    ).json()
+    draft = _create_draft(
+        client,
+        headers,
+        journal_id=journal["id"],
+        title="Spoofed PDF Header Test Manuscript",
+        abstract="Testing rejection of fake PDF magic bytes.",
+    )
     manuscript_id = draft["id"]
 
     resp = client.post(
@@ -469,8 +518,7 @@ def test_spoofed_pdf_magic_bytes_returns_400_and_persists_nothing(
         headers=headers,
         files={"file": ("spoofed.pdf", b"NOT_A_REAL_PDF_HEADER_12345", "application/pdf")},
     )
-    assert resp.status_code == 400
-    assert resp.json()["code"] == "invalid_pdf_signature"
+    _assert_error_envelope(resp, status_code=400, code="invalid_pdf_signature")
 
     versions = db_session.scalars(
         select(ManuscriptVersion).where(ManuscriptVersion.manuscript_id == manuscript_id)
