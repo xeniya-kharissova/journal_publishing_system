@@ -26,6 +26,7 @@ if TYPE_CHECKING:
     from app.models.decision import EditorialDecision
     from app.models.editor_invitation import EditorInvitation
     from app.models.plagiarism import PlagiarismReport
+    from app.models.publishing import Issue
     from app.models.review import Review, ReviewInvitation
     from app.models.technical_check import TechnicalCheckReport
 
@@ -116,6 +117,11 @@ class Manuscript(Base):
         nullable=True,
     )
     doi: Mapped[str | None] = mapped_column(String(255), unique=True, nullable=True)
+    issue_id: Mapped[int | None] = mapped_column(
+        ForeignKey("issues.id", ondelete="SET NULL"),
+        index=True,
+        nullable=True,
+    )
     page_range: Mapped[str | None] = mapped_column(String(64), nullable=True)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),
@@ -136,6 +142,11 @@ class Manuscript(Base):
     assigned_editor: Mapped[User | None] = relationship(
         "User",
         foreign_keys=[assigned_editor_id],
+    )
+    issue: Mapped["Issue | None"] = relationship(
+        "Issue",
+        back_populates="manuscripts",
+        foreign_keys=[issue_id],
     )
     co_authors: Mapped[list["ManuscriptAuthor"]] = relationship(
         "ManuscriptAuthor",

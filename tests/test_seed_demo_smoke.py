@@ -27,12 +27,14 @@ def test_seed_demo_is_idempotent_and_populates_all_stages(
     assert first.users == 13
     assert first.journals == 2
     assert first.memberships == 13
-    assert first.manuscripts == 5
-    assert first.versions == 5
+    assert first.manuscripts == 6
+    assert first.versions == 6
     assert first.editor_invitations == 1
     assert first.invitations == 5
     assert first.reviews == 4
     assert first.decisions == 2
+    assert first.volumes == 2
+    assert first.issues == 3
 
 
 def test_seeded_demo_users_authenticate_and_use_core_endpoints(
@@ -125,10 +127,18 @@ def test_seeded_demo_users_authenticate_and_use_core_endpoints(
     assert decisions_resp.status_code == 200
     assert decisions_resp.json()[0]["decision"] == "major_revision"
 
-    # Author 2 views accepted manuscript in open-bio-data
+    # Author 2 views accepted and published manuscripts in open-bio-data
     author2_ms = client.get("/api/v1/manuscripts", headers=author2_headers)
     assert author2_ms.status_code == 200
-    assert author2_ms.json()["items"][0]["status"] == "accepted"
+    assert {m["status"] for m in author2_ms.json()["items"]} == {"accepted", "published"}
+
+    # Public reader browses published open-bio-data issue, searches articles, and fetches HTML & PDF
+    pub_articles = client.get("/api/v1/public/articles?q=Single-Cell")
+    assert pub_articles.status_code == 200
+    assert pub_articles.json()["total"] == 1
+    pub_id = pub_articles.json()["items"][0]["id"]
+    assert client.get(f"/api/v1/public/articles/{pub_id}/html").status_code == 200
+    assert client.get(f"/api/v1/public/articles/{pub_id}/pdf").status_code == 200
 
     # Seeded COI demo scenarios: shared_affiliation and prior_coauthorship surfaced on JCS submitted manuscript
     sub_id = ms_by_status["submitted"]["id"]

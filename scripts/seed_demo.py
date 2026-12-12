@@ -33,6 +33,8 @@ from app.models.manuscript import (
     ManuscriptStatusHistory,
     ManuscriptVersion,
 )
+from app.models.publishing import Issue, IssueStatus, Volume
+from app.services.publishing_service import mint_doi
 from app.models.review import (
     Review,
     ReviewInvitation,
@@ -57,6 +59,8 @@ class SeedSummary:
     invitations: int
     reviews: int
     decisions: int
+    volumes: int = 0
+    issues: int = 0
 
 
 def _escape_pdf_literal(value: str) -> str:
@@ -1029,6 +1033,134 @@ def seed_demo_data(db: Session, storage: StorageAdapter) -> SeedSummary:
         decision_letter="Congratulations! Your manuscript has been accepted for publication in Open Biomedical Data Journal.",
     )
 
+    # (f) Volumes, Issues, and Published Open-Access Article for Public Reader demo
+    def _get_or_create_volume(
+        *,
+        journal: Journal,
+        number: int,
+        year: int,
+        title: str,
+    ) -> Volume:
+        existing_vol = db.scalar(
+            select(Volume).where(Volume.journal_id == journal.id, Volume.number == number)
+        )
+        if existing_vol is not None:
+            return existing_vol
+        vol = Volume(journal_id=journal.id, number=number, year=year, title=title)
+        db.add(vol)
+        db.flush()
+        return vol
+
+    def _get_or_create_issue(
+        *,
+        volume: Volume,
+        number: int,
+        title: str,
+        status: IssueStatus,
+    ) -> Issue:
+        existing_iss = db.scalar(
+            select(Issue).where(Issue.volume_id == volume.id, Issue.number == number)
+        )
+        if existing_iss is not None:
+            return existing_iss
+        iss = Issue(
+            volume_id=volume.id,
+            number=number,
+            title=title,
+            status=status.value,
+            published_at=now - timedelta(days=3) if status == IssueStatus.PUBLISHED else None,
+        )
+        db.add(iss)
+        db.flush()
+        return iss
+
+    vol_jcs_1 = _get_or_create_volume(
+        journal=jcs,
+        number=1,
+        year=now.year,
+        title=f"Volume 1 ({now.year})",
+    )
+    _get_or_create_issue(
+        volume=vol_jcs_1,
+        number=1,
+        title="Inaugural Computing Systems Issue",
+        status=IssueStatus.PUBLISHED,
+    )
+    _get_or_create_issue(
+        volume=vol_jcs_1,
+        number=2,
+        title="Upcoming Autumn Issue (Draft)",
+        status=IssueStatus.DRAFT,
+    )
+
+    vol_bio_1 = _get_or_create_volume(
+        journal=bio,
+        number=1,
+        year=now.year,
+        title=f"Volume 1 ({now.year})",
+    )
+    issue_bio_1 = _get_or_create_issue(
+        volume=vol_bio_1,
+        number=1,
+        title="Open Biomedical Data Release",
+        status=IssueStatus.PUBLISHED,
+    )
+
+    ms_published, _ver_published = _get_or_create_manuscript(
+        db,
+        storage,
+        journal=bio,
+        submitter=author_2,
+        assigned_editor=editor_bio,
+        title="Open-Access Reference Atlas for Single-Cell RNA Quality Control",
+        abstract=(
+            "We introduce an open-access reference atlas and reproducible quality-control "
+            "protocol for multi-center single-cell RNA sequencing datasets."
+        ),
+        keywords=["single-cell", "bioinformatics", "open access", "quality control"],
+        subject_area="Computational Biology",
+        status=ManuscriptStatus.PUBLISHED,
+        current_review_round=1,
+        co_authors_data=[
+            {
+                "full_name": author_2.full_name,
+                "email": author_2.email,
+                "affiliation": author_2.affiliation,
+                "orcid": author_2.orcid,
+                "is_corresponding": True,
+                "user_id": author_2.id,
+            }
+        ],
+        transitions=[
+            (ManuscriptStatus.DRAFT, ManuscriptStatus.SUBMITTED, author_2, "Initial submission."),
+            (ManuscriptStatus.SUBMITTED, ManuscriptStatus.UNDER_REVIEW, editor_bio, "Advanced to peer review."),
+            (ManuscriptStatus.UNDER_REVIEW, ManuscriptStatus.ACCEPTED, editor_bio, "Editorial decision: accept"),
+            (ManuscriptStatus.ACCEPTED, ManuscriptStatus.PRODUCTION, editor_bio, "Entered production."),
+            (ManuscriptStatus.PRODUCTION, ManuscriptStatus.PUBLISHED, chief_bio, "Published in Volume 1, Issue 1."),
+        ],
+        pdf_filename="single_cell_reference_atlas_camera_ready.pdf",
+        extracted_text=(
+            "1. Introduction\n\n"
+            "Single-cell RNA sequencing enables high-resolution cellular profiling across clinical cohorts.\n\n"
+            "2. Methods and Reproducibility\n\n"
+            "All quality-control thresholds and benchmark scripts are released under open-access licensing."
+        ),
+        now=now,
+    )
+    if ms_published.issue_id is None:
+        ms_published.issue_id = issue_bio_1.id
+    if ms_published.page_range is None:
+        ms_published.page_range = "1-14"
+    if ms_published.published_at is None:
+        ms_published.published_at = now - timedelta(days=2)
+    if ms_published.doi is None:
+        ms_published.doi = mint_doi(
+            journal=bio,
+            manuscript_id=ms_published.id,
+            publication_year=ms_published.published_at.year,
+        )
+    db.add(ms_published)
+
     db.commit()
 
     return SeedSummary(
@@ -1041,6 +1173,8 @@ def seed_demo_data(db: Session, storage: StorageAdapter) -> SeedSummary:
         invitations=db.query(ReviewInvitation).count(),
         reviews=db.query(Review).count(),
         decisions=db.query(EditorialDecision).count(),
+        volumes=db.query(Volume).count(),
+        issues=db.query(Issue).count(),
     )
 
 
@@ -1065,6 +1199,8 @@ def main() -> None:
     print(f"  Invitations:  {summary.invitations}")
     print(f"  Reviews:      {summary.reviews}")
     print(f"  Decisions:    {summary.decisions}")
+    print(f"  Volumes:      {summary.volumes}")
+    print(f"  Issues:       {summary.issues}")
     print(f"  Demo password for all seeded accounts: {DEMO_PASSWORD}")
 
 

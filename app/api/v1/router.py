@@ -15,6 +15,8 @@ from app.api.v1 import (
     notifications,
     orcid,
     plagiarism,
+    public,
+    publishing,
     reviews,
     users,
 )
@@ -27,6 +29,8 @@ api_router.include_router(admin_journals.router)
 api_router.include_router(admin_email_logs.router)
 api_router.include_router(admin_automation.router)
 api_router.include_router(journals.router)
+api_router.include_router(publishing.router)
+api_router.include_router(public.router)
 api_router.include_router(manuscripts.router)
 api_router.include_router(plagiarism.router)
 api_router.include_router(editor_invitations.router)

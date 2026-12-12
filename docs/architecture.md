@@ -30,7 +30,7 @@ flowchart TD
 
 ## 2. Entity-Relationship Diagram (ERD)
 
-Matches the live Alembic schema through revision `0012_create_password_reset_tokens`:
+Matches the live Alembic schema through revision `0013_create_volumes_and_issues`:
 
 ```mermaid
 erDiagram
@@ -115,6 +115,29 @@ erDiagram
         datetime decided_at
         datetime published_at
         string doi UK
+        int issue_id FK
+        string page_range
+    }
+
+    volumes {
+        int id PK
+        int journal_id FK
+        int number
+        int year
+        string title
+        datetime created_at
+        datetime updated_at
+    }
+
+    issues {
+        int id PK
+        int volume_id FK
+        int number
+        string title
+        string status
+        datetime published_at
+        datetime created_at
+        datetime updated_at
     }
 
     manuscript_authors {
@@ -269,6 +292,9 @@ erDiagram
     users ||--o{ password_reset_tokens : "requests reset"
     users ||--o{ notifications : "receives"
     journals ||--o{ manuscripts : "receives"
+    journals ||--o{ volumes : "publishes"
+    volumes ||--o{ issues : "contains"
+    issues ||--o{ manuscripts : "includes"
     users ||--o{ manuscripts : "submits / handles"
     manuscripts ||--o{ manuscript_authors : "has co-authors"
     manuscripts ||--o{ manuscript_versions : "has versions"

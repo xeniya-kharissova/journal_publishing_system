@@ -32,10 +32,16 @@ from app.schemas.manuscript import (
     WorkflowNoteRequest,
 )
 from app.schemas.matching import CandidateRecommendationItem
+from app.schemas.publishing import (
+    ProductionStartRequest,
+    ProductionUpdateRequest,
+    PublishManuscriptRequest,
+)
 from app.schemas.technical_check import TechnicalCheckReportResponse
 from app.services import (
     manuscript_service,
     matching_service,
+    publishing_service,
     technical_check_service,
     workflow_service,
 )
@@ -467,3 +473,68 @@ def recommend_reviewers(
         current_user=current_user,
         include_conflicted=include_conflicted,
     )
+
+
+@router.post(
+    "/{manuscript_id}/production",
+    response_model=ManuscriptResponse,
+    summary="Move an accepted manuscript into production",
+)
+def start_manuscript_production(
+    manuscript_id: int,
+    payload: ProductionStartRequest | None = None,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> ManuscriptResponse:
+    """Transition an accepted manuscript to production and optionally assign its issue and page range."""
+    manuscript = publishing_service.start_production(
+        db,
+        manuscript_id=manuscript_id,
+        current_user=current_user,
+        payload=payload,
+    )
+    return ManuscriptResponse.model_validate(manuscript)
+
+
+@router.patch(
+    "/{manuscript_id}/production",
+    response_model=ManuscriptResponse,
+    summary="Assign or update issue and page range during production",
+)
+def update_manuscript_production(
+    manuscript_id: int,
+    payload: ProductionUpdateRequest,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> ManuscriptResponse:
+    """Update issue assignment and optional page range for an accepted or in-production manuscript."""
+    manuscript = publishing_service.update_production_metadata(
+        db,
+        manuscript_id=manuscript_id,
+        current_user=current_user,
+        payload=payload,
+    )
+    return ManuscriptResponse.model_validate(manuscript)
+
+
+@router.post(
+    "/{manuscript_id}/publish",
+    response_model=ManuscriptResponse,
+    summary="Publish a manuscript from production, minting a unique DOI",
+)
+def publish_manuscript(
+    manuscript_id: int,
+    payload: PublishManuscriptRequest | None = None,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+    email_adapter: EmailAdapter = Depends(get_email_adapter),
+) -> ManuscriptResponse:
+    """Explicitly publish a manuscript (production -> published), mint its DOI, and notify the submitting author."""
+    manuscript = publishing_service.publish_manuscript(
+        db,
+        manuscript_id=manuscript_id,
+        current_user=current_user,
+        payload=payload,
+        email_adapter=email_adapter,
+    )
+    return ManuscriptResponse.model_validate(manuscript)

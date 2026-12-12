@@ -50,11 +50,11 @@ Every `4xx` and `5xx` response returns the same JSON envelope:
 
 | HTTP Status | Typical `code` | Meaning |
 | --- | --- | --- |
-| `400` | `bad_request`, `user_inactive`, `invalid_search_query`, `conflicting_queue_filters`, `invalid_reviewer`, `revised_version_required`, `manuscript_version_required`, `abstract_required_for_submission`, `invalid_email_template_event_type`, `invalid_password_reset_token`, `password_reset_token_already_used`, `password_reset_token_expired` | Business precondition failed on input |
+| `400` | `bad_request`, `user_inactive`, `invalid_search_query`, `conflicting_queue_filters`, `invalid_reviewer`, `revised_version_required`, `manuscript_version_required`, `abstract_required_for_submission`, `invalid_email_template_event_type`, `invalid_password_reset_token`, `password_reset_token_already_used`, `password_reset_token_expired`, `issue_journal_mismatch`, `issue_required_for_publication` | Business precondition failed on input |
 | `401` | `unauthorized`, `invalid_credentials`, `invalid_token` | Missing, expired, or invalid JWT |
 | `403` | `forbidden`, `account_deactivated`, `journal_role_required`, `chief_editor_or_admin_required`, `chief_editor_required`, `quality_gate_override_forbidden`, `manuscript_access_forbidden`, `manuscript_version_access_forbidden`, `notification_access_forbidden`, `plagiarism_access_forbidden`, `technical_checks_access_forbidden`, `global_sweep_forbidden`, `sla_sweep_forbidden` | Authenticated user lacks required role, ownership, or round-scoped access (or is deactivated / recused due to Self-COI) |
-| `404` | `not_found`, `manuscript_not_found`, `manuscript_version_not_found`, `journal_not_found`, `notification_not_found`, `plagiarism_report_not_found` | Resource does not exist |
-| `409` | `conflict`, `invalid_status_transition`, `editor_conflict_of_interest`, `reviewer_conflict_of_interest`, `duplicate_review_invitation`, `invitation_not_cancellable`, `quality_gate_not_met`, `technical_check_failed` | State conflict, duplicate, COI, or quality gate failure |
+| `404` | `not_found`, `manuscript_not_found`, `manuscript_version_not_found`, `journal_not_found`, `notification_not_found`, `plagiarism_report_not_found`, `volume_not_found`, `issue_not_found`, `article_not_found` | Resource does not exist |
+| `409` | `conflict`, `invalid_status_transition`, `editor_conflict_of_interest`, `reviewer_conflict_of_interest`, `duplicate_review_invitation`, `invitation_not_cancellable`, `quality_gate_not_met`, `technical_check_failed`, `duplicate_volume_number`, `duplicate_issue_number`, `issue_has_published_articles`, `manuscript_not_in_production`, `duplicate_doi` | State conflict, duplicate, COI, or quality gate failure |
 | `413` | `file_too_large` | Uploaded PDF exceeds `MAX_UPLOAD_SIZE_BYTES` (20 MB) |
 | `415` | `invalid_file_type` | Uploaded file is not `application/pdf` |
 | `422` | `validation_error`, `invalid_pdf_structure`, `unextractable_pdf_text`, `invalid_orcid` | Pydantic request schema validation failed, PDF Preflight Validation rejected a corrupted/image-only PDF, or an ORCID iD failed ISO 7064 checksum validation |
@@ -88,7 +88,7 @@ Collection endpoints accept `page` (1-based, default `1`) and `page_size` (`1..1
   - Fields:
     - `file`: required searchable PDF (`application/pdf`, `%PDF-` signature, max 20 MB, passes PDF Preflight Validation: structurally readable with `>= 20` non-whitespace characters and `>= 5` words; corrupted PDFs return `422 invalid_pdf_structure` and blank/image-only scans return `422 unextractable_pdf_text`)
     - `response_to_reviewers`: optional text field (used when uploading revised `v2`, `v3`, ... in `revision_requested`)
-  - Only the submitting author may upload, and only while status is `draft` or `revision_requested`.
+  - Only the submitting author may upload while status is `draft` or `revision_requested`. During `production`, the assigned Handling Editor, non-conflicted Chief Editor, or System Admin may upload a final camera-ready PDF version without triggering the Double-Anonymous Leak Check (article is already accepted).
   - Always runs `DocumentMetadataExtractor` and includes `extracted_metadata` + `auto_filled_fields` in `ManuscriptVersionResponse`. On `v1` upload while `status == "draft"`, auto-fills **only blank** `abstract` and empty `keywords` (never overwriting manual author text and never mutating metadata on `v2+` revision uploads).
 - **Download a version PDF:** `GET /api/v1/manuscripts/{manuscript_id}/versions/{version_number}/download`
   - Returns raw `application/pdf` bytes with `Content-Disposition: attachment; filename="..."`.
@@ -131,6 +131,10 @@ Collection endpoints accept `page` (1-based, default `1`) and `page_size` (`1..1
 | `GET /manuscripts/{id}/recommended-reviewers` | No | No | No | Yes (non-COI) | Yes (non-COI) | Yes |
 | `POST /admin/automation/run-sweep` | No | No | No | No | Yes (own `journal_id`) | Yes (global or `journal_id`) |
 | `GET /journals/{id}/workflow-delays` | No | No | No | Yes (assigned only) | Yes | Yes |
+| `POST/PATCH /journals/{id}/volumes`, `POST /journals/{id}/volumes/{v}/issues`, `PATCH /journals/{id}/issues/{i}` | No | No | No | No | Yes | Yes |
+| `GET /journals/{id}/volumes`, `GET /journals/{id}/volumes/{v}/issues` | No | No | No | Yes (same journal) | Yes | Yes |
+| `POST/PATCH /manuscripts/{id}/production`, `POST /manuscripts/{id}/publish` | No | No | No | Yes (assigned, non-COI) | Yes (non-COI) | Yes |
+| `GET /public/journals/{slug}/volumes`, `GET /public/journals/{slug}/issues/{id}`, `GET /public/articles`, `GET /public/articles/{id}`, `GET /public/articles/{id}/html`, `GET /public/articles/{id}/pdf` | Yes | Yes | Yes | Yes | Yes | Yes |
 
 ### Additional Integration Contracts (Sprint 2 P0)
 
@@ -250,6 +254,25 @@ Collection endpoints accept `page` (1-based, default `1`) and `page_size` (`1..1
   - Accessible to the journal's Chief Editor, System Admin, and Handling Editors (strictly scoped to manuscripts assigned to the calling Handling Editor; `403 Forbidden` to authors, reviewers, and editors from other journals).
   - Evaluates all active non-terminal manuscripts (`submitted`, `desk_review`, `under_review`, `revision_requested`), pending `EditorInvitation`s, and active (`pending`/`accepted`) `ReviewInvitation`s against the journal's SLA thresholds, classifying `warning` (`>= 75%`) and `overdue` (`> 100%`), omitting `on_track` and terminal manuscripts.
   - Sorted by urgency (`overdue` first, highest `days_overdue` descending), returning `{journal_id, total_warnings, total_overdue, items}` where each item contains flat frontend-ready fields (`manuscript_id`, `manuscript_title`, `stage_or_status`, `assignee_name`, `days_elapsed`, `sla_days`, `days_overdue`, `severity`, `target_type`, `target_id`, `suggested_actions`).
+
+### Volumes, Issues, Production, DOI Minting & Open-Access Public Reader (11)
+
+- **Volumes & Issues Management:**
+  - `POST /api/v1/journals/{journal_id}/volumes` and `PATCH /api/v1/journals/{journal_id}/volumes/{volume_id}` (Chief Editor or System Admin; `403` otherwise): create/update numbered Volumes (`(journal_id, number)` unique -> `409 duplicate_volume_number`).
+  - `GET /api/v1/journals/{journal_id}/volumes` and `GET /api/v1/journals/{journal_id}/volumes/{volume_id}/issues` (Chief Editor, Handling Editor in same journal, or System Admin): list all volumes and issues (including drafts).
+  - `POST /api/v1/journals/{journal_id}/volumes/{volume_id}/issues` and `PATCH /api/v1/journals/{journal_id}/issues/{issue_id}` (Chief Editor or System Admin; `403` otherwise): create/update numbered Issues (`(volume_id, number)` unique -> `409 duplicate_issue_number`, `status` in `draft|published`). Publishing an issue stamps `published_at`; reverting an issue with published articles to `draft` returns `409 issue_has_published_articles`.
+- **Production, Camera-Ready PDF & Explicit Human Publication:**
+  - `POST /api/v1/manuscripts/{manuscript_id}/production` (assigned Handling Editor, non-COI Chief Editor, or System Admin): transitions `accepted -> production`, optionally setting `issue_id` (validated against the manuscript's journal; `400 issue_journal_mismatch` otherwise), `page_range`, and `note`.
+  - `PATCH /api/v1/manuscripts/{manuscript_id}/production`: assigns or updates `issue_id` and `page_range` while in `accepted` or `production` status.
+  - Camera-ready PDF upload via `POST /api/v1/manuscripts/{manuscript_id}/versions` while `status == "production"` is permitted to the assigned Handling Editor, non-COI Chief Editor, or System Admin (`403` to authors/others), running PDF Preflight Validation + text extraction without triggering the Double-Anonymous Leak Check.
+  - `POST /api/v1/manuscripts/{manuscript_id}/publish`: transitions `production -> published` (requiring an assigned `issue_id`, else `400 issue_required_for_publication`), stamps `published_at`, mints a deterministic unique DOI (`{journal.doi_prefix}/{journal.slug}.{year}.{manuscript.id}`), logs `ManuscriptStatusHistory`, and dispatches the `manuscript_published` in-app notification + email (via `08`'s journal email template) to the submitting author.
+- **Open-Access Public Reader, Auto-Generated HTML & Search (Unauthenticated):**
+  - `GET /api/v1/public/journals/{journal_slug}/volumes`: returns volumes containing at least one `published` issue for an active journal (draft issues and inactive journals hidden).
+  - `GET /api/v1/public/journals/{journal_slug}/issues/{issue_id}`: returns published issue metadata and table of contents (published articles only; `draft` issues return `404`).
+  - `GET /api/v1/public/articles?q=<query>&journal_slug=<optional>&year=<optional>&page=1&page_size=20`: paginated search across published articles in active journals matching `title`, `abstract`, `keywords`, or `DOI`.
+  - `GET /api/v1/public/articles/{manuscript_id}`: returns full published bibliographic metadata (ordered authors with affiliations & ORCIDs, DOI, issue/volume info, abstract, `html_url`, `pdf_url`); unpublished articles return `404`.
+  - `GET /api/v1/public/articles/{manuscript_id}/html`: returns a clean, XSS-escaped server-rendered HTML5 view (`text/html`) assembled from manuscript metadata + structured paragraphs from the latest version's `extracted_text` + PDF download link (`404` for unpublished).
+  - `GET /api/v1/public/articles/{manuscript_id}/pdf`: streams the latest published version PDF (`application/pdf`, `404` for unpublished).
 
 ---
 

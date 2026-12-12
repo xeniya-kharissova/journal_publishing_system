@@ -31,6 +31,7 @@ from app.models.plagiarism import (
     PlagiarismSourceScope,
     PlagiarismStatus,
 )
+from app.models.publishing import Issue, IssueStatus, Volume
 from app.models.review import (
     Review,
     ReviewInvitation,
@@ -50,6 +51,8 @@ __all__ = [
     "EmailLog",
     "EmailLogStatus",
     "EmailProvider",
+    "Issue",
+    "IssueStatus",
     "Journal",
     "JournalEmailTemplate",
     "JournalMembership",
@@ -73,4 +76,5 @@ __all__ = [
     "TechnicalCheckReport",
     "TechnicalCheckStatus",
     "User",
+    "Volume",
 ]
