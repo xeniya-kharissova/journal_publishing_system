@@ -8,6 +8,7 @@ from sqlalchemy import Text, cast, func, or_, select
 from sqlalchemy.orm import Session, selectinload
 
 from app.adapters.email import EmailAdapter
+from app.adapters.reference_verification import ReferenceVerificationClient
 from app.adapters.storage import StorageAdapter
 from app.core.errors import BadRequestError, ConflictError, ForbiddenError, NotFoundError
 from app.models.journal import Journal
@@ -33,6 +34,7 @@ from app.services import (
     journal_service,
     manuscript_service,
     notification_service,
+    reference_validation_service,
     user_service,
     workflow_service,
 )
@@ -335,6 +337,7 @@ def start_production(
     manuscript_id: int,
     current_user: User,
     payload: ProductionStartRequest | None = None,
+    verification_client: ReferenceVerificationClient | None = None,
 ) -> Manuscript:
     """Transition an accepted manuscript into production, optionally assigning issue and page_range."""
     manuscript = manuscript_service.get_manuscript_or_404(db, manuscript_id)
@@ -349,6 +352,13 @@ def start_production(
         note=payload.note if payload else None,
     )
     db.commit()
+    refreshed = manuscript_service.get_manuscript_or_404(db, manuscript.id)
+    reference_validation_service.run_automated_reference_validation(
+        db,
+        manuscript=refreshed,
+        version_number=refreshed.current_version_number,
+        verification_client=verification_client,
+    )
     return manuscript_service.get_manuscript_or_404(db, manuscript.id)
 
 

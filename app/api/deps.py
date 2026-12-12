@@ -13,6 +13,10 @@ from app.adapters.metadata_extractor import (
 )
 from app.adapters.orcid import OrcidClient, OrcidLookupAdapter
 from app.adapters.plagiarism import LocalPlagiarismProvider, PlagiarismProvider
+from app.adapters.reference_verification import (
+    CrossrefReferenceVerificationClient,
+    ReferenceVerificationClient,
+)
 from app.adapters.storage import LocalFilesystemStorageAdapter, StorageAdapter
 from app.core.config import Settings, get_settings
 from app.core.database import get_db
@@ -145,4 +149,15 @@ def get_orcid_client(
         enabled=settings.orcid_lookup_enabled,
         base_url=settings.orcid_api_base_url,
         timeout_seconds=settings.orcid_timeout_seconds,
+    )
+
+
+def get_reference_verification_client(
+    settings: Settings = Depends(get_settings),
+) -> ReferenceVerificationClient:
+    """Return the configured Crossref reference verification adapter (offline-safe by default)."""
+    return CrossrefReferenceVerificationClient(
+        enabled=settings.crossref_lookup_enabled,
+        base_url=settings.crossref_api_base_url,
+        timeout_seconds=settings.crossref_timeout_seconds,
     )

@@ -32,6 +32,10 @@ from app.models.plagiarism import (
     PlagiarismStatus,
 )
 from app.models.publishing import Issue, IssueStatus, Volume
+from app.models.reference_validation import (
+    ReferenceValidationReport,
+    ReferenceValidationStatus,
+)
 from app.models.review import (
     Review,
     ReviewInvitation,
@@ -69,6 +73,8 @@ __all__ = [
     "PlagiarismReport",
     "PlagiarismSourceScope",
     "PlagiarismStatus",
+    "ReferenceValidationReport",
+    "ReferenceValidationStatus",
     "Review",
     "ReviewInvitation",
     "ReviewInvitationStatus",

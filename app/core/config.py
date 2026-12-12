@@ -51,6 +51,10 @@ class Settings(BaseSettings):
     orcid_api_base_url: str = "https://pub.orcid.org/v3.0"
     orcid_timeout_seconds: float = 10.0
 
+    crossref_lookup_enabled: bool = False
+    crossref_api_base_url: str = "https://api.crossref.org/works"
+    crossref_timeout_seconds: float = 5.0
+
     automation_sweep_interval_seconds: int = 300
 
     def validate_runtime_security(self) -> None:

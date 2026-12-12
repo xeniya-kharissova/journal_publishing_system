@@ -27,6 +27,7 @@ if TYPE_CHECKING:
     from app.models.editor_invitation import EditorInvitation
     from app.models.plagiarism import PlagiarismReport
     from app.models.publishing import Issue
+    from app.models.reference_validation import ReferenceValidationReport
     from app.models.review import Review, ReviewInvitation
     from app.models.technical_check import TechnicalCheckReport
 
@@ -195,6 +196,12 @@ class Manuscript(Base):
         back_populates="manuscript",
         cascade="all, delete-orphan",
         order_by="TechnicalCheckReport.created_at.desc(), TechnicalCheckReport.id.desc()",
+    )
+    reference_validation_reports: Mapped[list["ReferenceValidationReport"]] = relationship(
+        "ReferenceValidationReport",
+        back_populates="manuscript",
+        cascade="all, delete-orphan",
+        order_by="ReferenceValidationReport.created_at.desc(), ReferenceValidationReport.id.desc()",
     )
     editor_invitations: Mapped[list["EditorInvitation"]] = relationship(
         "EditorInvitation",

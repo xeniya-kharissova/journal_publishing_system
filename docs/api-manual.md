@@ -274,6 +274,16 @@ Collection endpoints accept `page` (1-based, default `1`) and `page_size` (`1..1
   - `GET /api/v1/public/articles/{manuscript_id}/html`: returns a clean, XSS-escaped server-rendered HTML5 view (`text/html`) assembled from manuscript metadata + structured paragraphs from the latest version's `extracted_text` + PDF download link (`404` for unpublished).
   - `GET /api/v1/public/articles/{manuscript_id}/pdf`: streams the latest published version PDF (`application/pdf`, `404` for unpublished).
 
+### Automated Citation & Reference Validation in Production (11b)
+
+- **Automatic Trigger on Entering Production:**
+  - Transitioning an `accepted` manuscript into `production` (`POST /api/v1/manuscripts/{manuscript_id}/production`) automatically runs the pure-Python citation & bibliography parser on the latest `ManuscriptVersion.extracted_text` and verifies extracted DOIs via the pluggable `ReferenceVerificationClient` (`CrossrefReferenceVerificationClient` against `https://api.crossref.org/works/{doi}` when `CROSSREF_LOOKUP_ENABLED=true`, with strict timeout and graceful offline fallback that never blocks production), persisting a historical `ReferenceValidationReport` (`checked_by_id=null`).
+- **Editorial Reference Validation Endpoints (Assigned Handling Editor, Non-COI Chief Editor, or System Admin; `403` to authors, reviewers, and editors of other journals):**
+  - `POST /api/v1/manuscripts/{manuscript_id}/versions/{version_number}/reference-checks` (`201 Created`): manually runs or re-runs citation/reference validation on a specific version (e.g., after uploading a camera-ready PDF in production) and persists a new historical report (`checked_by_id=<caller>`).
+  - `GET /api/v1/manuscripts/{manuscript_id}/reference-checks?version_number=<optional>` (`200 OK`): returns the manuscript's citation/reference validation report history newest-first.
+- **Report Diagnostics & Status Classification (`clean` | `warnings` | `issues_found`):**
+  - Detects both numeric (`[1]`, `[1, 2]`, `[1-3]`) and author-year (`(Smith, 2023)`, `(Smith et al., 2023)`) in-text citations, extracts bibliography entries from `References` / `Bibliography`, and reports `unmatched_in_text_citations`, `uncited_references`, `format_mismatches` (`mixed_citation_styles`, `numbering_gap`, `duplicate_reference_number`, `mixed_bibliography_numbering`, `malformed_reference_entry`, `missing_references_section`), and per-DOI `doi_verifications` (`doi_valid`, `verified_online`, `metadata_checks`, `metadata_mismatches`, `fallback_reason`).
+
 ---
 
 ## 7. Double-Anonymous Field Masking Rules

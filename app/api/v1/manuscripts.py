@@ -6,12 +6,14 @@ from sqlalchemy.orm import Session
 from app.adapters.email import EmailAdapter
 from app.adapters.metadata_extractor import DocumentMetadataExtractor
 from app.adapters.plagiarism import PlagiarismProvider
+from app.adapters.reference_verification import ReferenceVerificationClient
 from app.adapters.storage import StorageAdapter
 from app.api.deps import (
     get_current_user,
     get_email_adapter,
     get_metadata_extractor,
     get_plagiarism_provider,
+    get_reference_verification_client,
     get_storage_adapter,
 )
 from app.core.config import Settings, get_settings
@@ -485,6 +487,9 @@ def start_manuscript_production(
     payload: ProductionStartRequest | None = None,
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
+    verification_client: ReferenceVerificationClient = Depends(
+        get_reference_verification_client
+    ),
 ) -> ManuscriptResponse:
     """Transition an accepted manuscript to production and optionally assign its issue and page range."""
     manuscript = publishing_service.start_production(
@@ -492,6 +497,7 @@ def start_manuscript_production(
         manuscript_id=manuscript_id,
         current_user=current_user,
         payload=payload,
+        verification_client=verification_client,
     )
     return ManuscriptResponse.model_validate(manuscript)
 

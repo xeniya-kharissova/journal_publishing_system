@@ -17,6 +17,7 @@ from app.api.v1 import (
     plagiarism,
     public,
     publishing,
+    reference_validation,
     reviews,
     users,
 )
@@ -33,6 +34,7 @@ api_router.include_router(publishing.router)
 api_router.include_router(public.router)
 api_router.include_router(manuscripts.router)
 api_router.include_router(plagiarism.router)
+api_router.include_router(reference_validation.router)
 api_router.include_router(editor_invitations.router)
 api_router.include_router(reviews.router)
 api_router.include_router(decisions.router)

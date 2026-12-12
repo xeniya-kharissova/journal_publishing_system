@@ -13,12 +13,13 @@ flowchart TD
     Client["Frontend / QA / API Clients"] --> Router["API / Router Layer (app/api/v1/)<br/>FastAPI routes, Pydantic v2 schemas, JWT & RBAC deps"]
     Router --> Service["Service Layer (app/services/)<br/>Workflow state machine, anonymity projection, quality gates, COI checks"]
     Service --> Models["Data / ORM Layer (app/models/ + alembic/)<br/>SQLAlchemy 2.0 entities, FK & unique constraints, migrations"]
-    Service --> Adapters["Adapter Layer (app/adapters/)<br/>Swappable interfaces: StorageAdapter, EmailAdapter, PlagiarismProvider, DocumentMetadataExtractor, OrcidLookupAdapter"]
+    Service --> Adapters["Adapter Layer (app/adapters/)<br/>Swappable interfaces: StorageAdapter, EmailAdapter, PlagiarismProvider, DocumentMetadataExtractor, OrcidLookupAdapter, ReferenceVerificationClient"]
     Models --> DB[("SQLite (default) or PostgreSQL<br/>via DATABASE_URL")]
     Adapters --> FS["Local Filesystem Storage (./storage)"]
     Adapters --> Mail["Database Audit (default) or Optional SMTP"]
     Adapters --> Sim["Pure-Python Similarity Core (TF-IDF + 5-gram Shingles + Extractive Summary)"]
     Adapters --> Orcid["ORCID ISO 7064 Validator + Optional Public API v3.0"]
+    Adapters --> Crossref["Pure-Python Citation Parser + Optional Crossref REST API"]
 ```
 
 - **API / Router Layer (`app/api/v1/`, `app/api/deps.py`, `app/schemas/`):** Handles HTTP routing, request validation (including ISO 7064 ORCID normalization), pagination, Bearer JWT extraction, per-journal and cross-journal RBAC dependencies (`get_current_user`, `require_system_admin`, `require_chief_editor_or_admin`, `require_journal_roles`), adapter dependency factories (`get_storage_adapter`, `get_email_adapter`, `get_plagiarism_provider`, `get_metadata_extractor`, `get_orcid_client`), and structured JSON error envelopes. Never contains raw business rules. Application startup (`app/main.py` + `app/core/config.py`) also enforces a fail-fast production JWT secret guard when `ENVIRONMENT=production`.
@@ -30,7 +31,7 @@ flowchart TD
 
 ## 2. Entity-Relationship Diagram (ERD)
 
-Matches the live Alembic schema through revision `0013_create_volumes_and_issues`:
+Matches the live Alembic schema through revision `0014_create_reference_validation_reports`:
 
 ```mermaid
 erDiagram
@@ -270,6 +271,19 @@ erDiagram
         datetime created_at
     }
 
+    reference_validation_reports {
+        int id PK
+        int manuscript_id FK
+        int manuscript_version_id FK
+        int version_number
+        string status
+        int in_text_citations_count
+        int references_count
+        text report_json
+        int checked_by_id FK
+        datetime created_at
+    }
+
     editor_invitations {
         int id PK
         int manuscript_id FK
@@ -309,6 +323,9 @@ erDiagram
     users ||--o{ plagiarism_reports : "checked by"
     manuscripts ||--o{ technical_check_reports : "has technical checks"
     manuscript_versions ||--o{ technical_check_reports : "validated by"
+    manuscripts ||--o{ reference_validation_reports : "has reference checks"
+    manuscript_versions ||--o{ reference_validation_reports : "checked by"
+    users ||--o{ reference_validation_reports : "triggered by"
     manuscripts ||--o{ editor_invitations : "has editor invitations"
     users ||--o{ editor_invitations : "invited as editor"
 ```
