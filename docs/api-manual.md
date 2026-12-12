@@ -284,6 +284,20 @@ Collection endpoints accept `page` (1-based, default `1`) and `page_size` (`1..1
 - **Report Diagnostics & Status Classification (`clean` | `warnings` | `issues_found`):**
   - Detects both numeric (`[1]`, `[1, 2]`, `[1-3]`) and author-year (`(Smith, 2023)`, `(Smith et al., 2023)`) in-text citations, extracts bibliography entries from `References` / `Bibliography`, and reports `unmatched_in_text_citations`, `uncited_references`, `format_mismatches` (`mixed_citation_styles`, `numbering_gap`, `duplicate_reference_number`, `mixed_bibliography_numbering`, `malformed_reference_entry`, `missing_references_section`), and per-DOI `doi_verifications` (`doi_valid`, `verified_online`, `metadata_checks`, `metadata_mismatches`, `fallback_reason`).
 
+### Citation Export (BibTeX, RIS, CSL-JSON) & Metadata Indexing Feed (12)
+
+- **Public Citation Exports (Unauthenticated; `404 article_not_found` for unpublished, draft-issue, inactive-journal, or nonexistent manuscripts):**
+  - Query-parameter form: `GET /api/v1/public/articles/{manuscript_id}/citation?format=bibtex|ris|csl-json` (defaults to `bibtex`; unsupported values return `422`).
+  - Dedicated-path form: `GET /api/v1/public/articles/{manuscript_id}/citation/{citation_format}` where `citation_format` is `bibtex`, `ris`, or `csl-json`.
+  - Media types & download filenames:
+    - **BibTeX:** `application/x-bibtex` (`article-{id}.bib`) — `@article{...}` entry with escaped prose fields, verbatim `doi` and `issn`, ordered authors (`Family, Given`), journal title, volume, `number` (issue), `pages`, `year`, `publisher`, and `keywords`.
+    - **RIS:** `application/x-research-info-systems` (`article-{id}.ris`) — `TY  - JOUR` ... `ER  - ` record with `TI`, ordered `AU`, `JO`, `PY`, `DA`, `VL`, `IS`, `SP`/`EP`, `SN`, `DO`, `PB`, `AB`, and `KW` tags.
+    - **CSL-JSON:** `application/vnd.citationstyles.csl+json` (`article-{id}.csl.json`) — CSL-JSON 1.0 object (`type="article-journal"`, `title`, ordered `author` entries, `container-title`, `ISSN`, `volume`, `issue`, `page`, `issued.date-parts`, `DOI`, absolute `URL` via `https://doi.org/{doi}`, `publisher`, and `abstract`).
+- **Public Metadata Indexing Feed (Unauthenticated):**
+  - `GET /api/v1/indexing/articles?journal_slug=<optional>&from_date=<optional>&until_date=<optional>&page=1&page_size=20`: returns `PaginatedResponse[IndexingArticleRecord]` containing OAI-PMH / Crossref-style JSON records (`oai_identifier`, `datestamp`, `set_spec`, `article_id`, `type="journal-article"`, `doi`, `title`, `abstract`, `keywords`, `subject_area`, ordered `authors` with `given`/`family`/`affiliation`/`orcid`, `journal` metadata, `volume`, `issue`, `page_range`, `publication_year`, `published_at`, and canonical `urls` for detail/HTML/PDF/BibTeX/RIS/CSL-JSON).
+  - Strictly excludes all unpublished manuscripts, articles in `draft` issues, and articles belonging to inactive journals.
+  - `from_date` and `until_date` accept ISO 8601 date strings (`YYYY-MM-DD`, treated as inclusive UTC day bounds) or full ISO 8601 datetimes; malformed values return `400 invalid_date_format` and inverted ranges (`from_date > until_date`) return `400 invalid_date_range`.
+
 ---
 
 ## 7. Double-Anonymous Field Masking Rules

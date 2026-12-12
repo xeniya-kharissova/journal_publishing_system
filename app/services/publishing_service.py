@@ -4,7 +4,7 @@ from datetime import UTC, datetime
 import html
 import re
 
-from sqlalchemy import Text, cast, func, or_, select
+from sqlalchemy import Select, Text, cast, func, or_, select
 from sqlalchemy.orm import Session, selectinload
 
 from app.adapters.email import EmailAdapter
@@ -517,18 +517,13 @@ def _get_active_journal_by_slug_or_404(db: Session, *, journal_slug: str) -> Jou
     return journal
 
 
-def _get_published_manuscript_or_404(db: Session, *, manuscript_id: int) -> Manuscript:
-    manuscript = db.scalar(
+def build_public_published_articles_query() -> Select[tuple[Manuscript]]:
+    """Return the canonical base query for publicly visible published articles."""
+    return (
         select(Manuscript)
         .join(Journal, Journal.id == Manuscript.journal_id)
         .outerjoin(Issue, Issue.id == Manuscript.issue_id)
-        .options(
-            selectinload(Manuscript.journal),
-            selectinload(Manuscript.co_authors),
-            selectinload(Manuscript.issue).selectinload(Issue.volume),
-        )
         .where(
-            Manuscript.id == manuscript_id,
             Manuscript.status == ManuscriptStatus.PUBLISHED.value,
             Journal.is_active.is_(True),
             or_(
@@ -536,6 +531,19 @@ def _get_published_manuscript_or_404(db: Session, *, manuscript_id: int) -> Manu
                 Issue.status == IssueStatus.PUBLISHED.value,
             ),
         )
+    )
+
+
+def get_published_manuscript_or_404(db: Session, *, manuscript_id: int) -> Manuscript:
+    """Return a publicly visible published manuscript (active journal, non-draft issue) or raise 404."""
+    manuscript = db.scalar(
+        build_public_published_articles_query()
+        .options(
+            selectinload(Manuscript.journal),
+            selectinload(Manuscript.co_authors),
+            selectinload(Manuscript.issue).selectinload(Issue.volume),
+        )
+        .where(Manuscript.id == manuscript_id)
     )
     if manuscript is None:
         raise NotFoundError(
@@ -700,19 +708,7 @@ def search_public_articles_paginated(
     page_size: int = 20,
 ) -> tuple[list[PublicArticleSummaryResponse], int]:
     """Search published articles across active journals by title, abstract, keywords, or DOI."""
-    query = (
-        select(Manuscript)
-        .join(Journal, Journal.id == Manuscript.journal_id)
-        .outerjoin(Issue, Issue.id == Manuscript.issue_id)
-        .where(
-            Manuscript.status == ManuscriptStatus.PUBLISHED.value,
-            Journal.is_active.is_(True),
-            or_(
-                Manuscript.issue_id.is_(None),
-                Issue.status == IssueStatus.PUBLISHED.value,
-            ),
-        )
-    )
+    query = build_public_published_articles_query()
 
     if journal_slug is not None and journal_slug.strip():
         query = query.where(Journal.slug == journal_slug.strip().lower())
@@ -760,7 +756,7 @@ def get_public_article_detail(
     manuscript_id: int,
 ) -> PublicArticleDetailResponse:
     """Return full public bibliographic metadata for a published article."""
-    manuscript = _get_published_manuscript_or_404(db, manuscript_id=manuscript_id)
+    manuscript = get_published_manuscript_or_404(db, manuscript_id=manuscript_id)
     return _serialize_public_article_detail(manuscript)
 
 
@@ -825,7 +821,7 @@ def _format_extracted_text_as_html(extracted_text: str) -> str:
 
 def render_public_article_html(db: Session, *, manuscript_id: int) -> str:
     """Auto-generate a clean, XSS-safe server-rendered HTML5 view for a published article."""
-    manuscript = _get_published_manuscript_or_404(db, manuscript_id=manuscript_id)
+    manuscript = get_published_manuscript_or_404(db, manuscript_id=manuscript_id)
     version = _get_latest_version_or_404(db, manuscript=manuscript)
 
     escaped_title = html.escape(manuscript.title)
@@ -939,7 +935,7 @@ def download_public_article_pdf(
     storage: StorageAdapter,
 ) -> tuple[bytes, str]:
     """Return the latest published PDF bytes and download filename for an open-access article."""
-    manuscript = _get_published_manuscript_or_404(db, manuscript_id=manuscript_id)
+    manuscript = get_published_manuscript_or_404(db, manuscript_id=manuscript_id)
     version = _get_latest_version_or_404(db, manuscript=manuscript)
     try:
         pdf_bytes = storage.read_file(version.file_key)

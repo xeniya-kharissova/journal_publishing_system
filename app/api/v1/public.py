@@ -8,13 +8,14 @@ from app.adapters.storage import StorageAdapter
 from app.api.deps import get_storage_adapter
 from app.core.database import get_db
 from app.core.pagination import PaginatedResponse
+from app.schemas.citation import CitationFormat
 from app.schemas.publishing import (
     PublicArticleDetailResponse,
     PublicArticleSummaryResponse,
     PublicIssueDetailResponse,
     PublicVolumeResponse,
 )
-from app.services import publishing_service
+from app.services import citation_service, publishing_service
 
 router = APIRouter(prefix="/public", tags=["Public Reader & Open Access"])
 
@@ -153,3 +154,64 @@ def download_public_article_pdf(
         media_type="application/pdf",
         headers={"Content-Disposition": f'attachment; filename="{filename}"'},
     )
+
+
+_CITATION_RESPONSES: dict[int | str, dict[str, object]] = {
+    200: {
+        "content": {
+            "application/x-bibtex": {},
+            "application/x-research-info-systems": {},
+            "application/vnd.citationstyles.csl+json": {},
+        },
+        "description": "Formatted citation record in BibTeX, RIS, or CSL-JSON.",
+    }
+}
+
+
+def _build_citation_response(
+    db: Session,
+    *,
+    manuscript_id: int,
+    fmt: CitationFormat,
+) -> Response:
+    payload, media_type, filename = citation_service.export_article_citation(
+        db,
+        manuscript_id=manuscript_id,
+        fmt=fmt,
+    )
+    return Response(
+        content=payload,
+        media_type=media_type,
+        headers={"Content-Disposition": f'attachment; filename="{filename}"'},
+    )
+
+
+@router.get(
+    "/articles/{manuscript_id}/citation",
+    summary="Export citation metadata for a published article via format query parameter (public)",
+    responses=_CITATION_RESPONSES,
+)
+def export_public_article_citation(
+    manuscript_id: int,
+    format: CitationFormat = Query(
+        default=CitationFormat.BIBTEX,
+        description="Citation export format: bibtex, ris, or csl-json.",
+    ),
+    db: Session = Depends(get_db),
+) -> Response:
+    """Export citation metadata for a published article; unpublished manuscripts return 404."""
+    return _build_citation_response(db, manuscript_id=manuscript_id, fmt=format)
+
+
+@router.get(
+    "/articles/{manuscript_id}/citation/{citation_format}",
+    summary="Export citation metadata for a published article via dedicated format path (public)",
+    responses=_CITATION_RESPONSES,
+)
+def export_public_article_citation_by_path(
+    manuscript_id: int,
+    citation_format: CitationFormat,
+    db: Session = Depends(get_db),
+) -> Response:
+    """Export citation metadata using a dedicated format path; unpublished manuscripts return 404."""
+    return _build_citation_response(db, manuscript_id=manuscript_id, fmt=citation_format)

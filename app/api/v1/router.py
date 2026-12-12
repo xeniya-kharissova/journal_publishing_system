@@ -10,6 +10,7 @@ from app.api.v1 import (
     auth,
     decisions,
     editor_invitations,
+    indexing,
     journals,
     manuscripts,
     notifications,
@@ -32,6 +33,7 @@ api_router.include_router(admin_automation.router)
 api_router.include_router(journals.router)
 api_router.include_router(publishing.router)
 api_router.include_router(public.router)
+api_router.include_router(indexing.router)
 api_router.include_router(manuscripts.router)
 api_router.include_router(plagiarism.router)
 api_router.include_router(reference_validation.router)
