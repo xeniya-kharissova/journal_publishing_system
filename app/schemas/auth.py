@@ -32,3 +32,28 @@ class TokenResponse(BaseModel):
     refresh_token: str
     token_type: str = "bearer"
     expires_in: int = Field(..., description="Access token lifetime in seconds.")
+
+
+class PasswordResetRequest(BaseModel):
+    """Payload for requesting an email-based password reset."""
+
+    email: EmailStr
+
+
+class PasswordResetRequestResponse(BaseModel):
+    """Uniform acknowledgement returned for password reset requests."""
+
+    message: str
+
+
+class PasswordResetConfirmRequest(BaseModel):
+    """Payload for confirming a password reset with a single-use token."""
+
+    token: str = Field(..., min_length=1, max_length=256)
+    new_password: str = Field(..., min_length=8, max_length=128)
+
+
+class PasswordResetConfirmResponse(BaseModel):
+    """Confirmation returned after successfully updating a user's password."""
+
+    message: str

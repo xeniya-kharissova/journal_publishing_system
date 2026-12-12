@@ -25,6 +25,7 @@ from app.models.notification import (
     Notification,
     NotificationEventType,
 )
+from app.models.password_reset import PasswordResetToken
 from app.models.plagiarism import (
     PlagiarismReport,
     PlagiarismSourceScope,
@@ -61,6 +62,7 @@ __all__ = [
     "ManuscriptVersion",
     "Notification",
     "NotificationEventType",
+    "PasswordResetToken",
     "PlagiarismReport",
     "PlagiarismSourceScope",
     "PlagiarismStatus",

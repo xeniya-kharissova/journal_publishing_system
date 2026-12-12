@@ -30,7 +30,7 @@ flowchart TD
 
 ## 2. Entity-Relationship Diagram (ERD)
 
-Matches the live Alembic schema through revision `0011_add_sla_reminder_tracking_columns`:
+Matches the live Alembic schema through revision `0012_create_password_reset_tokens`:
 
 ```mermaid
 erDiagram
@@ -49,6 +49,15 @@ erDiagram
         bool is_available
         bool is_system_admin
         bool is_active
+    }
+
+    password_reset_tokens {
+        int id PK
+        int user_id FK
+        string token_hash UK
+        datetime expires_at
+        datetime used_at
+        datetime created_at
     }
 
     journals {
@@ -257,6 +266,7 @@ erDiagram
     journals ||--o{ journal_memberships : "has members"
     journals ||--o{ journal_email_templates : "customizes templates"
     users ||--o{ journal_memberships : "holds roles"
+    users ||--o{ password_reset_tokens : "requests reset"
     users ||--o{ notifications : "receives"
     journals ||--o{ manuscripts : "receives"
     users ||--o{ manuscripts : "submits / handles"
