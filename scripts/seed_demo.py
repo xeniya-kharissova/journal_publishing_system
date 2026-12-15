@@ -203,6 +203,11 @@ def _get_or_create_journal(
 ) -> Journal:
     existing = db.scalar(select(Journal).where(Journal.slug == slug))
     if existing is not None:
+        if existing.description != description or existing.scope_keywords != scope_keywords:
+            existing.description = description
+            existing.scope_keywords = scope_keywords
+            db.add(existing)
+            db.flush()
         return existing
 
     journal = Journal(
@@ -692,8 +697,27 @@ def seed_demo_data(db: Session, storage: StorageAdapter) -> SeedSummary:
         slug="jcs-research",
         title="Journal of Computing Systems",
         issn="2765-4321",
-        description="Double-anonymous peer-reviewed journal for systems, architecture, and ML.",
-        scope_keywords=["distributed systems", "software engineering", "machine learning"],
+        description=(
+            "Double-anonymous peer-reviewed journal publishing original research in distributed "
+            "systems, software engineering, computer architecture, cloud and edge computing, "
+            "databases, cybersecurity, algorithms, and applied machine learning and natural "
+            "language processing."
+        ),
+        scope_keywords=[
+            "distributed systems",
+            "software engineering",
+            "machine learning",
+            "cloud computing",
+            "edge computing",
+            "databases",
+            "algorithms",
+            "computer networks",
+            "cybersecurity",
+            "natural language processing",
+            "fault tolerance",
+            "consensus",
+            "systems architecture",
+        ],
         publisher_name="Academic Computing Press",
         doi_prefix="10.9999",
         anonymity_mode=AnonymityMode.DOUBLE_ANONYMOUS,
@@ -706,8 +730,26 @@ def seed_demo_data(db: Session, storage: StorageAdapter) -> SeedSummary:
         slug="open-bio-data",
         title="Open Biomedical Data Journal",
         issn="2891-1120",
-        description="Open-review journal dedicated to reproducible biomedical datasets and pipelines.",
-        scope_keywords=["bioinformatics", "genomics", "open data"],
+        description=(
+            "Open-review scholarly journal dedicated to reproducible biomedical datasets, "
+            "computational biology, bioinformatics pipelines, genomics, proteomics, epidemiology, "
+            "clinical trials, biostatistics, public health, and molecular medicine."
+        ),
+        scope_keywords=[
+            "bioinformatics",
+            "genomics",
+            "open data",
+            "clinical trials",
+            "epidemiology",
+            "biostatistics",
+            "molecular biology",
+            "genetics",
+            "proteomics",
+            "neuroscience",
+            "public health",
+            "biomarkers",
+            "computational biology",
+        ],
         publisher_name="Open Science Consortium",
         doi_prefix="10.9998",
         anonymity_mode=AnonymityMode.OPEN,

@@ -682,7 +682,7 @@ def upload_manuscript_version(
         if not manuscript.abstract.strip() and extracted.abstract:
             manuscript.abstract = extracted.abstract
             auto_filled_fields.append("abstract")
-        if not manuscript.keywords and extracted.keywords:
+        if not manuscript.keywords and extracted.keywords and not extracted.keywords_from_fallback:
             manuscript.keywords = extracted.keywords
             auto_filled_fields.append("keywords")
 

@@ -157,3 +157,63 @@ def test_seeded_demo_users_authenticate_and_use_core_endpoints(
     assert ed_invs.json()["total"] == 1
     assert ed_invs.json()["items"][0]["manuscript_id"] == sub_id
     assert ed_invs.json()["items"][0]["is_automated"] is True
+
+
+def test_seeded_journal_scopes_and_recommendations_for_cs_and_biomedical_abstracts(
+    client: TestClient,
+    db_session: Session,
+    storage_adapter: StorageAdapter,
+) -> None:
+    seed_demo_data(db_session, storage_adapter)
+
+    journals_resp = client.get("/api/v1/journals")
+    assert journals_resp.status_code == 200
+    journals = {j["slug"]: j for j in journals_resp.json()["items"]}
+
+    for slug in ("jcs-research", "open-bio-data"):
+        scope_keywords = journals[slug]["scope_keywords"]
+        assert 10 <= len(scope_keywords) <= 15, f"{slug} should have 10-15 scope keywords"
+        assert len(journals[slug]["description"]) >= 120
+
+    author_headers = _login_headers(client, "author1@uni-delta.edu")
+
+    cases = [
+        (
+            "jcs-research",
+            {
+                "title": "Fault-Tolerant Consensus and Machine Learning Scheduling in Cloud Computing",
+                "abstract": (
+                    "We present a distributed systems architecture combining consensus protocols, "
+                    "cloud computing orchestration, edge computing telemetry, and machine learning "
+                    "models to optimize fault tolerance and database throughput."
+                ),
+                "keywords": ["distributed systems", "cloud computing", "fault tolerance", "machine learning"],
+            },
+        ),
+        (
+            "open-bio-data",
+            {
+                "title": "Longitudinal Genomics and Proteomics Biomarkers in Clinical Trials",
+                "abstract": (
+                    "Using open data from multi-center clinical trials and epidemiology cohorts, "
+                    "we build a bioinformatics and biostatistics pipeline for genomics, proteomics, "
+                    "and molecular biology biomarker discovery in public health."
+                ),
+                "keywords": ["bioinformatics", "genomics", "clinical trials", "proteomics", "biomarkers"],
+            },
+        ),
+    ]
+
+    for expected_top_slug, payload in cases:
+        rec = client.post(
+            "/api/v1/journals/recommend",
+            headers=author_headers,
+            json=payload,
+        )
+        assert rec.status_code == 200, rec.text
+        items = rec.json()
+        assert len(items) == 2
+        assert items[0]["slug"] == expected_top_slug
+        assert items[0]["similarity_percent"] >= 20.0
+        assert len(items[0]["matched_keywords"]) >= 3
+        assert items[0]["similarity_percent"] > items[1]["similarity_percent"]

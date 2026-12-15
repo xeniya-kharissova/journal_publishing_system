@@ -10,6 +10,7 @@ from typing import Literal
 from pypdf import PdfReader
 
 from app.adapters.similarity import (
+    ENGLISH_STOPWORDS,
     build_tfidf_vector,
     compute_idf,
     cosine_similarity,
@@ -41,9 +42,35 @@ _REFERENCES_HEADING_RE = re.compile(
     re.IGNORECASE,
 )
 _EMAIL_OR_URL_RE = re.compile(r"(@|https?://|www\.|orcid\.org|\b\d{4}-\d{4}-\d{4}-\d{3}[0-9X]\b)", re.IGNORECASE)
-_PAGE_OR_NUMBER_ONLY_RE = re.compile(r"^(?:page\s*)?\d+(?:\s*/\s*\d+)?$", re.IGNORECASE)
+_PAGE_OR_NUMBER_ONLY_RE = re.compile(
+    r"^(?:(?:page|pp?\.?)\s*)?\d+(?:\s*(?:/|of|\.\.|-|\u2013)\s*\d+)?$",
+    re.IGNORECASE,
+)
 _GENERIC_PDF_TITLE_RE = re.compile(
     r"^(?:untitled|document\d*|microsoft\s+word\b.*|slide\s*\d*|latex\s+document|.*\.(?:pdf|docx?|tex|rtf))$",
+    re.IGNORECASE,
+)
+_PUBLISHER_ID_TITLE_RE = re.compile(
+    r"^(?:"
+    r"(?:doi\s*:?\s*)?10\.\d{4,9}/\S+|"
+    r"arxiv\s*:\s*\S+(?:\s+\[[^\]]+\])?|"
+    r"(?:pmid|pmcid|issn|eissn|isbn)\s*:?\s*[\dX-]+|"
+    r"[a-z]{2,12}\.\d{3,}(?:[._-]\w+)*(?:\s+\d+\s*(?:\.\.|-|\u2013)\s*\d+)?|"
+    r"\S+\s+\d+\s*\.\.\s*\d+|"
+    r"(?=[A-Za-z0-9._-]*\d)(?=[A-Za-z0-9._-]*[._-])[A-Za-z0-9._-]+"
+    r")$",
+    re.IGNORECASE,
+)
+_RUNNING_HEADER_RE = re.compile(
+    r"^(?:"
+    r".+\s\|\s.+|"
+    r"(?:vol(?:ume)?\.?\s*\d+|issue\s*\d+|no\.?\s*\d+)(?:[\s,;:\-\u2013()]+(?:vol(?:ume)?\.?\s*\d+|issue\s*\d+|no\.?\s*\d+|pp?\.?\s*\d+(?:\s*(?:-|\u2013|\.\.)\s*\d+)?|\d{4}))*|"
+    r"(?:open\s+access|research\s+article|original\s+(?:research\s+)?article|review\s+article|"
+    r"short\s+communication|brief\s+report|letter\s+to\s+the\s+editor|case\s+report|"
+    r"technical\s+note|perspective|commentary|preprint)|"
+    r"(?:published|received|accepted|revised|available\s+online|citation)\s*:.*|"
+    r"(?:copyright\b|\u00a9)[\s:].*"
+    r")$",
     re.IGNORECASE,
 )
 _KEYWORD_SPLIT_RE = re.compile(r"[,;\u2022\u00b7|\n]+")
@@ -52,8 +79,150 @@ _SENTENCE_SPLIT_RE = re.compile(r"(?<=[.!?])\s+")
 _MAX_TITLE_LENGTH = 500
 _MAX_ABSTRACT_LENGTH = 20000
 _MAX_KEYWORDS = 20
+_MAX_FALLBACK_KEYWORDS = 5
+_MAX_KEYWORD_BODY_SENTENCES = 30
 _MAX_EXTRACTIVE_SENTENCES = 4
 _REDUNDANCY_COSINE_THRESHOLD = 0.75
+
+_KEYWORD_BOILERPLATE_TERMS: frozenset[str] = frozenset(
+    {
+        "abstract",
+        "accepted",
+        "access",
+        "acknowledgement",
+        "acknowledgements",
+        "acknowledgment",
+        "acknowledgments",
+        "also",
+        "although",
+        "among",
+        "analysis",
+        "appendix",
+        "approach",
+        "article",
+        "articles",
+        "arxiv",
+        "attribution",
+        "author",
+        "authors",
+        "available",
+        "background",
+        "based",
+        "bibliography",
+        "case",
+        "cases",
+        "citation",
+        "college",
+        "commons",
+        "conclusion",
+        "conclusions",
+        "copyright",
+        "corresponding",
+        "creative",
+        "data",
+        "demonstrate",
+        "demonstrates",
+        "department",
+        "different",
+        "discussion",
+        "doi",
+        "edu",
+        "email",
+        "evaluate",
+        "evaluates",
+        "evaluation",
+        "example",
+        "experiment",
+        "experimental",
+        "experiments",
+        "fig",
+        "figure",
+        "figures",
+        "first",
+        "five",
+        "four",
+        "furthermore",
+        "high",
+        "http",
+        "https",
+        "including",
+        "index",
+        "institute",
+        "introduction",
+        "issue",
+        "journal",
+        "keywords",
+        "laboratory",
+        "large",
+        "license",
+        "low",
+        "manuscript",
+        "many",
+        "materials",
+        "method",
+        "methodology",
+        "methods",
+        "moreover",
+        "motivation",
+        "new",
+        "number",
+        "one",
+        "online",
+        "open",
+        "org",
+        "overview",
+        "page",
+        "pages",
+        "paper",
+        "papers",
+        "pdf",
+        "plos",
+        "present",
+        "presented",
+        "presents",
+        "propose",
+        "proposed",
+        "published",
+        "received",
+        "reference",
+        "references",
+        "related",
+        "research",
+        "result",
+        "results",
+        "school",
+        "second",
+        "section",
+        "sections",
+        "several",
+        "show",
+        "shown",
+        "shows",
+        "small",
+        "studies",
+        "study",
+        "summary",
+        "table",
+        "tables",
+        "terms",
+        "therefore",
+        "third",
+        "three",
+        "time",
+        "two",
+        "university",
+        "used",
+        "using",
+        "various",
+        "vol",
+        "volume",
+        "well",
+        "whereas",
+        "within",
+        "work",
+        "www",
+    }
+)
 
 
 @dataclass(frozen=True)
@@ -67,6 +236,7 @@ class ExtractedManuscriptMetadata:
     confidence: float = 0.0
     warnings: list[str] = field(default_factory=list)
     extracted_word_count: int = 0
+    keywords_from_fallback: bool = False
 
 
 class DocumentMetadataExtractor(ABC):
@@ -79,6 +249,17 @@ class DocumentMetadataExtractor(ABC):
 
 def _normalize_whitespace(text: str) -> str:
     return " ".join(text.split()).strip()
+
+
+def _is_junk_title_or_running_header(text: str) -> bool:
+    """Return True when a candidate title is a generic placeholder, publisher ID, or running header."""
+    return bool(
+        _GENERIC_PDF_TITLE_RE.match(text)
+        or _PAGE_OR_NUMBER_ONLY_RE.match(text)
+        or _PUBLISHER_ID_TITLE_RE.match(text)
+        or _RUNNING_HEADER_RE.match(text)
+        or _EMAIL_OR_URL_RE.search(text)
+    )
 
 
 def _extract_pdf_metadata_title(pdf_bytes: bytes) -> str | None:
@@ -97,7 +278,7 @@ def _extract_pdf_metadata_title(pdf_bytes: bytes) -> str | None:
     cleaned = _normalize_whitespace(raw_title)
     if len(cleaned) < 4 or len(cleaned) > _MAX_TITLE_LENGTH:
         return None
-    if _GENERIC_PDF_TITLE_RE.match(cleaned):
+    if _is_junk_title_or_running_header(cleaned):
         return None
     return cleaned
 
@@ -105,7 +286,7 @@ def _extract_pdf_metadata_title(pdf_bytes: bytes) -> str | None:
 def _extract_header_title(lines: list[str]) -> str | None:
     """Infer a manuscript title from leading document lines before the Abstract/Introduction."""
     candidate_lines: list[str] = []
-    for raw_line in lines[:12]:
+    for raw_line in lines[:25]:
         line = _normalize_whitespace(raw_line)
         if not line:
             if candidate_lines:
@@ -113,7 +294,7 @@ def _extract_header_title(lines: list[str]) -> str | None:
             continue
         if _ABSTRACT_HEADING_RE.match(line) or _KEYWORDS_HEADING_RE.match(line) or _SECTION_STOP_RE.match(line):
             break
-        if _EMAIL_OR_URL_RE.search(line) or _PAGE_OR_NUMBER_ONLY_RE.match(line):
+        if _is_junk_title_or_running_header(line):
             if candidate_lines:
                 break
             continue
@@ -135,7 +316,7 @@ def _extract_header_title(lines: list[str]) -> str | None:
         return None
 
     joined = _normalize_whitespace(" ".join(candidate_lines))
-    if len(joined) < 4 or _GENERIC_PDF_TITLE_RE.match(joined):
+    if len(joined) < 4 or _is_junk_title_or_running_header(joined):
         return None
     return joined[:_MAX_TITLE_LENGTH]
 
@@ -319,6 +500,71 @@ def _tfidf_extractive_summary(
     return summary[:_MAX_ABSTRACT_LENGTH] if summary else None
 
 
+def _filter_keyword_tokens(text: str) -> list[str]:
+    """Tokenize text for keyword suggestion, removing stopwords, numeric noise, and boilerplate."""
+    tokens = tokenize_words(text, remove_stopwords=True, min_length=3)
+    return [
+        token
+        for token in tokens
+        if token not in ENGLISH_STOPWORDS
+        and token not in _KEYWORD_BOILERPLATE_TERMS
+        and sum(ch.isalpha() for ch in token) >= 3
+    ]
+
+
+def _tfidf_keyword_suggestions(
+    *,
+    title: str | None,
+    abstract: str | None,
+    extracted_text: str,
+) -> list[str]:
+    """Extract up to _MAX_FALLBACK_KEYWORDS distinctive non-stopword terms via deterministic TF-IDF."""
+    body_sentences = _extract_candidate_sentences(extracted_text)[:_MAX_KEYWORD_BODY_SENTENCES]
+
+    title_tokens = _filter_keyword_tokens(title) if title else []
+    abstract_tokens = _filter_keyword_tokens(abstract) if abstract else []
+    body_token_lists = [_filter_keyword_tokens(sentence) for sentence in body_sentences]
+    body_token_lists = [tokens for tokens in body_token_lists if tokens]
+
+    idf_docs: list[list[str]] = []
+    if title_tokens:
+        idf_docs.append(title_tokens)
+    if abstract_tokens:
+        idf_docs.append(abstract_tokens)
+    idf_docs.extend(body_token_lists)
+    if not idf_docs:
+        return []
+
+    idf = compute_idf(idf_docs)
+
+    weighted_tokens: list[str] = []
+    first_seen: dict[str, int] = {}
+
+    def _record_tokens(tokens: list[str], weight: int) -> None:
+        for token in tokens:
+            if token not in first_seen:
+                first_seen[token] = len(first_seen)
+        for _ in range(weight):
+            weighted_tokens.extend(tokens)
+
+    if title_tokens:
+        _record_tokens(title_tokens, weight=3)
+    if abstract_tokens:
+        _record_tokens(abstract_tokens, weight=2)
+    for sentence_tokens in body_token_lists:
+        _record_tokens(sentence_tokens, weight=1)
+
+    tfidf_vector = build_tfidf_vector(weighted_tokens, idf)
+    if not tfidf_vector:
+        return []
+
+    ranked = sorted(
+        tfidf_vector.items(),
+        key=lambda item: (-item[1], first_seen.get(item[0], 10**9), item[0]),
+    )
+    return [term for term, _score in ranked[:_MAX_FALLBACK_KEYWORDS]]
+
+
 class LocalDocumentMetadataExtractor(DocumentMetadataExtractor):
     """Zero-cost deterministic extractor combining section parsing with TF-IDF extractive fallback."""
 
@@ -328,7 +574,7 @@ class LocalDocumentMetadataExtractor(DocumentMetadataExtractor):
         word_count = len(tokenize_raw_words(normalized_text))
 
         title = _extract_pdf_metadata_title(pdf_bytes) or _extract_header_title(lines)
-        keywords = _parse_keywords_section(lines)
+        explicit_keywords = _parse_keywords_section(lines)
         parsed_abstract = _parse_abstract_section(lines)
 
         warnings: list[str] = []
@@ -349,10 +595,23 @@ class LocalDocumentMetadataExtractor(DocumentMetadataExtractor):
         else:
             warnings.append("Could not reliably detect manuscript title from PDF.")
 
-        if keywords:
+        keywords_from_fallback = False
+        if explicit_keywords:
+            keywords = explicit_keywords
             confidence += 0.10
         else:
-            warnings.append("No explicit Keywords or Index Terms section was detected.")
+            keywords = _tfidf_keyword_suggestions(
+                title=title,
+                abstract=abstract,
+                extracted_text=normalized_text,
+            )
+            if keywords:
+                keywords_from_fallback = True
+                warnings.append(
+                    "No explicit Keywords or Index Terms section was detected; generated suggested keywords via TF-IDF."
+                )
+            else:
+                warnings.append("No explicit Keywords or Index Terms section was detected.")
 
         if abstract and len(tokenize_raw_words(abstract)) >= 15:
             confidence += 0.04
@@ -370,4 +629,5 @@ class LocalDocumentMetadataExtractor(DocumentMetadataExtractor):
             confidence=round(min(0.99, max(0.0, confidence)), 2),
             warnings=warnings,
             extracted_word_count=word_count,
+            keywords_from_fallback=keywords_from_fallback,
         )
