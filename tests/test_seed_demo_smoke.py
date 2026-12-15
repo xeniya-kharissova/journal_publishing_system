@@ -27,12 +27,14 @@ def test_seed_demo_is_idempotent_and_populates_all_stages(
     assert first.users == 13
     assert first.journals == 2
     assert first.memberships == 13
-    assert first.manuscripts == 5
-    assert first.versions == 5
+    assert first.manuscripts == 6
+    assert first.versions == 6
     assert first.editor_invitations == 1
     assert first.invitations == 5
     assert first.reviews == 4
     assert first.decisions == 2
+    assert first.volumes == 2
+    assert first.issues == 3
 
 
 def test_seeded_demo_users_authenticate_and_use_core_endpoints(
@@ -125,10 +127,18 @@ def test_seeded_demo_users_authenticate_and_use_core_endpoints(
     assert decisions_resp.status_code == 200
     assert decisions_resp.json()[0]["decision"] == "major_revision"
 
-    # Author 2 views accepted manuscript in open-bio-data
+    # Author 2 views accepted and published manuscripts in open-bio-data
     author2_ms = client.get("/api/v1/manuscripts", headers=author2_headers)
     assert author2_ms.status_code == 200
-    assert author2_ms.json()["items"][0]["status"] == "accepted"
+    assert {m["status"] for m in author2_ms.json()["items"]} == {"accepted", "published"}
+
+    # Public reader browses published open-bio-data issue, searches articles, and fetches HTML & PDF
+    pub_articles = client.get("/api/v1/public/articles?q=Single-Cell")
+    assert pub_articles.status_code == 200
+    assert pub_articles.json()["total"] == 1
+    pub_id = pub_articles.json()["items"][0]["id"]
+    assert client.get(f"/api/v1/public/articles/{pub_id}/html").status_code == 200
+    assert client.get(f"/api/v1/public/articles/{pub_id}/pdf").status_code == 200
 
     # Seeded COI demo scenarios: shared_affiliation and prior_coauthorship surfaced on JCS submitted manuscript
     sub_id = ms_by_status["submitted"]["id"]
@@ -147,3 +157,63 @@ def test_seeded_demo_users_authenticate_and_use_core_endpoints(
     assert ed_invs.json()["total"] == 1
     assert ed_invs.json()["items"][0]["manuscript_id"] == sub_id
     assert ed_invs.json()["items"][0]["is_automated"] is True
+
+
+def test_seeded_journal_scopes_and_recommendations_for_cs_and_biomedical_abstracts(
+    client: TestClient,
+    db_session: Session,
+    storage_adapter: StorageAdapter,
+) -> None:
+    seed_demo_data(db_session, storage_adapter)
+
+    journals_resp = client.get("/api/v1/journals")
+    assert journals_resp.status_code == 200
+    journals = {j["slug"]: j for j in journals_resp.json()["items"]}
+
+    for slug in ("jcs-research", "open-bio-data"):
+        scope_keywords = journals[slug]["scope_keywords"]
+        assert 10 <= len(scope_keywords) <= 15, f"{slug} should have 10-15 scope keywords"
+        assert len(journals[slug]["description"]) >= 120
+
+    author_headers = _login_headers(client, "author1@uni-delta.edu")
+
+    cases = [
+        (
+            "jcs-research",
+            {
+                "title": "Fault-Tolerant Consensus and Machine Learning Scheduling in Cloud Computing",
+                "abstract": (
+                    "We present a distributed systems architecture combining consensus protocols, "
+                    "cloud computing orchestration, edge computing telemetry, and machine learning "
+                    "models to optimize fault tolerance and database throughput."
+                ),
+                "keywords": ["distributed systems", "cloud computing", "fault tolerance", "machine learning"],
+            },
+        ),
+        (
+            "open-bio-data",
+            {
+                "title": "Longitudinal Genomics and Proteomics Biomarkers in Clinical Trials",
+                "abstract": (
+                    "Using open data from multi-center clinical trials and epidemiology cohorts, "
+                    "we build a bioinformatics and biostatistics pipeline for genomics, proteomics, "
+                    "and molecular biology biomarker discovery in public health."
+                ),
+                "keywords": ["bioinformatics", "genomics", "clinical trials", "proteomics", "biomarkers"],
+            },
+        ),
+    ]
+
+    for expected_top_slug, payload in cases:
+        rec = client.post(
+            "/api/v1/journals/recommend",
+            headers=author_headers,
+            json=payload,
+        )
+        assert rec.status_code == 200, rec.text
+        items = rec.json()
+        assert len(items) == 2
+        assert items[0]["slug"] == expected_top_slug
+        assert items[0]["similarity_percent"] >= 20.0
+        assert len(items[0]["matched_keywords"]) >= 3
+        assert items[0]["similarity_percent"] > items[1]["similarity_percent"]

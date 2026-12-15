@@ -160,6 +160,155 @@ def test_stateless_extract_metadata_tfidf_extractive_summary_fallback(
     assert body["extracted_word_count"] >= 50
 
 
+def test_extract_metadata_rejects_publisher_id_titles_and_skips_running_headers(
+    client: TestClient,
+    register_user: Callable[..., dict[str, Any]],
+    auth_headers_for: Callable[..., dict[str, str]],
+) -> None:
+    user = register_user(email="extract.publisher@uni.edu")
+    headers = auth_headers_for(email=user["email"])
+
+    plos_like_text = """\
+PLOS ONE | www.plosone.org
+OPEN ACCESS
+RESEARCH ARTICLE
+doi:10.1371/journal.pone.0000217
+Vol. 2, No. 3
+Page 1 of 8
+Comparative Genomics of Horizontal Gene Transfer in Marine Bacteria
+Jane Doe, John Smith
+Department of Marine Biology, Coastal University
+
+Abstract
+We analyze horizontal gene transfer across coastal marine bacterial genomes and identify
+conserved metabolic islands driving nutrient adaptation across salinity gradients.
+
+Keywords: marine genomics, horizontal gene transfer, bacterial adaptation
+
+1. Introduction
+Horizontal gene transfer shapes microbial genome plasticity across marine ecosystems.
+"""
+
+    for junk_pdf_title in (
+        "pone.0000217 1..8",
+        "arXiv:2301.12345v2 [cs.LG]",
+        "doi:10.1371/journal.pone.0000217",
+        "PLOS ONE | www.plosone.org",
+        "Vol. 2, No. 3",
+        "Page 1 of 8",
+    ):
+        pdf_bytes = build_searchable_pdf(plos_like_text, title_metadata=junk_pdf_title)
+        resp = client.post(
+            "/api/v1/manuscripts/extract-metadata",
+            headers=headers,
+            files={"file": ("published_article.pdf", pdf_bytes, "application/pdf")},
+        )
+        assert resp.status_code == 200, resp.text
+        body = resp.json()
+        assert body["title"] == "Comparative Genomics of Horizontal Gene Transfer in Marine Bacteria", (
+            f"Expected real document title when /Title={junk_pdf_title!r}, got {body['title']!r}"
+        )
+
+    # Legitimate scholarly titles with numbers, colons, hyphens, or words like "Citation" must be accepted
+    for valid_title in (
+        "COVID-19 Vaccine Efficacy in 2024: A Multicenter Cohort Analysis",
+        "Citation Networks in Distributed Systems",
+    ):
+        valid_pdf = build_searchable_pdf(
+            f"\u00a9 2024 Open Publisher\n{valid_title}\n\nAbstract\nWe evaluate {valid_title.lower()} across multicenter cohorts.\n\nKeywords: covid-19, vaccine efficacy\n",
+            title_metadata=valid_title,
+        )
+        valid_resp = client.post(
+            "/api/v1/manuscripts/extract-metadata",
+            headers=headers,
+            files={"file": ("valid_title.pdf", valid_pdf, "application/pdf")},
+        )
+        assert valid_resp.status_code == 200, valid_resp.text
+        assert valid_resp.json()["title"] == valid_title
+
+
+def test_extract_metadata_tfidf_keyword_fallback_and_explicit_keywords_priority(
+    client: TestClient,
+    register_user: Callable[..., dict[str, Any]],
+    auth_headers_for: Callable[..., dict[str, str]],
+) -> None:
+    user = register_user(email="extract.keywords@uni.edu")
+    headers = auth_headers_for(email=user["email"])
+
+    no_keywords_text = """\
+Proteomic Biomarkers for Early Glioblastoma Stratification
+
+Abstract
+We investigate proteomic biomarkers in cerebrospinal fluid for early glioblastoma
+stratification using mass spectrometry. Quantitative glioblastoma cohorts reveal
+reproducible proteomic signatures linked to tumor angiogenesis and therapeutic resistance.
+
+1. Introduction
+Early glioblastoma diagnosis remains challenging because neuroimaging frequently misses
+microscopic infiltration. Mass spectrometry proteomics offers sensitive biomarker panels
+for longitudinal clinical monitoring.
+
+References
+1. Doe et al., Neuro-Oncology Biomarkers, 2024.
+"""
+    pdf_no_kw = build_searchable_pdf(
+        no_keywords_text,
+        title_metadata="Proteomic Biomarkers for Early Glioblastoma Stratification",
+    )
+    resp1 = client.post(
+        "/api/v1/manuscripts/extract-metadata",
+        headers=headers,
+        files={"file": ("glioblastoma.pdf", pdf_no_kw, "application/pdf")},
+    )
+    resp2 = client.post(
+        "/api/v1/manuscripts/extract-metadata",
+        headers=headers,
+        files={"file": ("glioblastoma.pdf", pdf_no_kw, "application/pdf")},
+    )
+    assert resp1.status_code == 200, resp1.text
+    assert resp2.status_code == 200, resp2.text
+    body1 = resp1.json()
+    body2 = resp2.json()
+
+    assert 1 <= len(body1["keywords"]) <= 5
+    assert body1["keywords"] == body2["keywords"]  # Deterministic ordering
+    lowered_kw = {kw.lower() for kw in body1["keywords"]}
+    # Must contain domain terms and exclude generic section/boilerplate words
+    assert lowered_kw.intersection({"glioblastoma", "proteomic", "biomarkers", "spectrometry", "stratification"})
+    assert not lowered_kw.intersection({"abstract", "introduction", "references", "study", "paper", "results"})
+    assert any(
+        "Keywords" in warning and "TF-IDF" in warning
+        for warning in body1["warnings"]
+    )
+
+    # Explicit Index Terms section remains primary and emits no keyword fallback warning
+    explicit_text = """\
+Quantum Error Mitigation on Noisy Superconducting Processors
+
+Abstract
+We benchmark zero-noise extrapolation on superconducting qubits under realistic decoherence.
+
+Index Terms: quantum computing, error mitigation, superconducting qubits
+
+1. Introduction
+Near-term quantum processors suffer from gate errors and readout noise.
+"""
+    pdf_explicit = build_searchable_pdf(explicit_text)
+    explicit_resp = client.post(
+        "/api/v1/manuscripts/extract-metadata",
+        headers=headers,
+        files={"file": ("quantum.pdf", pdf_explicit, "application/pdf")},
+    )
+    assert explicit_resp.status_code == 200, explicit_resp.text
+    explicit_body = explicit_resp.json()
+    assert explicit_body["keywords"] == [
+        "quantum computing",
+        "error mitigation",
+        "superconducting qubits",
+    ]
+    assert not any("Keywords" in warning or "TF-IDF" in warning for warning in explicit_body["warnings"])
+
+
 def test_hard_pdf_preflight_rejects_corrupt_and_image_only_pdfs_on_both_endpoints(
     client: TestClient,
     admin_headers: dict[str, str],

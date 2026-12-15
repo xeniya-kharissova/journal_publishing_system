@@ -25,10 +25,16 @@ from app.models.notification import (
     Notification,
     NotificationEventType,
 )
+from app.models.password_reset import PasswordResetToken
 from app.models.plagiarism import (
     PlagiarismReport,
     PlagiarismSourceScope,
     PlagiarismStatus,
+)
+from app.models.publishing import Issue, IssueStatus, Volume
+from app.models.reference_validation import (
+    ReferenceValidationReport,
+    ReferenceValidationStatus,
 )
 from app.models.review import (
     Review,
@@ -49,6 +55,8 @@ __all__ = [
     "EmailLog",
     "EmailLogStatus",
     "EmailProvider",
+    "Issue",
+    "IssueStatus",
     "Journal",
     "JournalEmailTemplate",
     "JournalMembership",
@@ -61,9 +69,12 @@ __all__ = [
     "ManuscriptVersion",
     "Notification",
     "NotificationEventType",
+    "PasswordResetToken",
     "PlagiarismReport",
     "PlagiarismSourceScope",
     "PlagiarismStatus",
+    "ReferenceValidationReport",
+    "ReferenceValidationStatus",
     "Review",
     "ReviewInvitation",
     "ReviewInvitationStatus",
@@ -71,4 +82,5 @@ __all__ = [
     "TechnicalCheckReport",
     "TechnicalCheckStatus",
     "User",
+    "Volume",
 ]

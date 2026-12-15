@@ -623,23 +623,31 @@ def upload_manuscript_version(
     """Validate, store, extract text/metadata from, and record a new manuscript PDF version."""
     manuscript = get_manuscript_or_404(db, manuscript_id)
 
-    if manuscript.submitter_id != current_user.id:
-        raise ForbiddenError(
-            "Only the submitting author can upload manuscript versions.",
-            code="manuscript_upload_forbidden",
-            details={"manuscript_id": manuscript_id},
-        )
+    if manuscript.status == ManuscriptStatus.PRODUCTION.value:
+        if not has_editorial_access(db, manuscript=manuscript, user=current_user):
+            raise ForbiddenError(
+                "Only the assigned Handling Editor, journal Chief Editor, or System Admin can upload a camera-ready PDF during production.",
+                code="manuscript_upload_forbidden",
+                details={"manuscript_id": manuscript_id},
+            )
+    else:
+        if manuscript.submitter_id != current_user.id:
+            raise ForbiddenError(
+                "Only the submitting author can upload manuscript versions.",
+                code="manuscript_upload_forbidden",
+                details={"manuscript_id": manuscript_id},
+            )
 
-    allowed_upload_statuses = {
-        ManuscriptStatus.DRAFT.value,
-        ManuscriptStatus.REVISION_REQUESTED.value,
-    }
-    if manuscript.status not in allowed_upload_statuses:
-        raise ConflictError(
-            f"Cannot upload a new manuscript version while in '{manuscript.status}' status.",
-            code="manuscript_upload_not_allowed",
-            details={"manuscript_id": manuscript_id, "status": manuscript.status},
-        )
+        allowed_upload_statuses = {
+            ManuscriptStatus.DRAFT.value,
+            ManuscriptStatus.REVISION_REQUESTED.value,
+        }
+        if manuscript.status not in allowed_upload_statuses:
+            raise ConflictError(
+                f"Cannot upload a new manuscript version while in '{manuscript.status}' status.",
+                code="manuscript_upload_not_allowed",
+                details={"manuscript_id": manuscript_id, "status": manuscript.status},
+            )
 
     data, extracted_text = _read_and_preflight_pdf_upload(file, settings)
 
@@ -674,7 +682,7 @@ def upload_manuscript_version(
         if not manuscript.abstract.strip() and extracted.abstract:
             manuscript.abstract = extracted.abstract
             auto_filled_fields.append("abstract")
-        if not manuscript.keywords and extracted.keywords:
+        if not manuscript.keywords and extracted.keywords and not extracted.keywords_from_fallback:
             manuscript.keywords = extracted.keywords
             auto_filled_fields.append("keywords")
 

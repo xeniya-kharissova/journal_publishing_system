@@ -213,6 +213,7 @@ class ManuscriptResponse(BaseModel):
     decided_at: datetime | None
     published_at: datetime | None
     doi: str | None
+    issue_id: int | None = None
     page_range: str | None
     co_authors: list[ManuscriptAuthorResponse]
     created_at: datetime

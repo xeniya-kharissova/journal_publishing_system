@@ -738,6 +738,28 @@ def notify_author_revision_reminder(
     )
 
 
+def notify_manuscript_published(
+    db: Session,
+    *,
+    manuscript: Manuscript,
+    email_adapter: EmailAdapter | None = None,
+) -> list[Notification]:
+    """Event 17: manuscript_published -> submitting author with newly minted DOI."""
+    author = db.get(User, manuscript.submitter_id)
+    context = _base_manuscript_context(db, manuscript)
+    context["doi"] = manuscript.doi or ""
+    return dispatch_workflow_event(
+        db,
+        journal_id=manuscript.journal_id,
+        event_type=NotificationEventType.MANUSCRIPT_PUBLISHED,
+        recipients=[author],
+        context=context,
+        entity_type="manuscript",
+        entity_id=manuscript.id,
+        email_adapter=email_adapter,
+    )
+
+
 def notify_manual_escalation(
     db: Session,
     *,

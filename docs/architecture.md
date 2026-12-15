@@ -13,16 +13,17 @@ flowchart TD
     Client["Frontend / QA / API Clients"] --> Router["API / Router Layer (app/api/v1/)<br/>FastAPI routes, Pydantic v2 schemas, JWT & RBAC deps"]
     Router --> Service["Service Layer (app/services/)<br/>Workflow state machine, anonymity projection, quality gates, COI checks"]
     Service --> Models["Data / ORM Layer (app/models/ + alembic/)<br/>SQLAlchemy 2.0 entities, FK & unique constraints, migrations"]
-    Service --> Adapters["Adapter Layer (app/adapters/)<br/>Swappable interfaces: StorageAdapter, EmailAdapter, PlagiarismProvider, DocumentMetadataExtractor, OrcidLookupAdapter"]
+    Service --> Adapters["Adapter Layer (app/adapters/)<br/>Swappable interfaces: StorageAdapter, EmailAdapter, PlagiarismProvider, DocumentMetadataExtractor, OrcidLookupAdapter, ReferenceVerificationClient"]
     Models --> DB[("SQLite (default) or PostgreSQL<br/>via DATABASE_URL")]
     Adapters --> FS["Local Filesystem Storage (./storage)"]
     Adapters --> Mail["Database Audit (default) or Optional SMTP"]
     Adapters --> Sim["Pure-Python Similarity Core (TF-IDF + 5-gram Shingles + Extractive Summary)"]
     Adapters --> Orcid["ORCID ISO 7064 Validator + Optional Public API v3.0"]
+    Adapters --> Crossref["Pure-Python Citation Parser + Optional Crossref REST API"]
 ```
 
 - **API / Router Layer (`app/api/v1/`, `app/api/deps.py`, `app/schemas/`):** Handles HTTP routing, request validation (including ISO 7064 ORCID normalization), pagination, Bearer JWT extraction, per-journal and cross-journal RBAC dependencies (`get_current_user`, `require_system_admin`, `require_chief_editor_or_admin`, `require_journal_roles`), adapter dependency factories (`get_storage_adapter`, `get_email_adapter`, `get_plagiarism_provider`, `get_metadata_extractor`, `get_orcid_client`), and structured JSON error envelopes. Never contains raw business rules. Application startup (`app/main.py` + `app/core/config.py`) also enforces a fail-fast production JWT secret guard when `ENVIRONMENT=production`.
-- **Service Layer (`app/services/`):** Owns all business invariants — centralized state-machine transitions (`workflow_service.py`), active-user guards and minimal-projection directory search (`user_service.py`, `journal_service.py`), hard PDF Preflight Validation (`invalid_pdf_structure` / `unextractable_pdf_text`), stateless metadata extraction and non-destructive draft auto-fill (`manuscript_service.py`), ORCID lookup validation (`orcid_service.py`), automated technical/structure/double-anonymous leak screening and `require_technical_check_pass` pre-review gate (`technical_check_service.py`, `workflow_service.py`), pure-Python TF-IDF journal/editor/reviewer auto-matching with quotas, availability, reliability metrics, and deterministic 3-rule COI (`matching_service.py`), editorial Self-COI recusal (`is_manuscript_author_or_coauthor` + `has_editorial_access`), round-scoped reviewer version access, role- and anonymity-aware DTO/filename projection (`manuscript_service.py`, `review_service.py`, `workflow_service.py`), review invitation cancellation, acceptance quality gates including `min_reviewers` and `require_plagiarism_check` (`decision_service.py`), local plagiarism corpus construction and multi-tenant privacy enforcement (`plagiarism_service.py`), and COI-filtered workflow notifications, 15-template safe rendering, and email audit persistence (`notification_service.py`, `email_templates.py`).
+- **Service Layer (`app/services/`):** Owns all business invariants — centralized state-machine transitions (`workflow_service.py`), active-user guards and minimal-projection directory search (`user_service.py`, `journal_service.py`), hard PDF Preflight Validation (`invalid_pdf_structure` / `unextractable_pdf_text`), stateless metadata extraction and non-destructive draft auto-fill (`manuscript_service.py`), ORCID lookup validation (`orcid_service.py`), automated technical/structure/double-anonymous leak screening and `require_technical_check_pass` pre-review gate (`technical_check_service.py`, `workflow_service.py`), pure-Python TF-IDF journal/editor/reviewer auto-matching with quotas, availability, reliability metrics, and deterministic 3-rule COI (`matching_service.py`), editorial Self-COI recusal (`is_manuscript_author_or_coauthor` + `has_editorial_access`), round-scoped reviewer version access, role- and anonymity-aware DTO/filename projection (`manuscript_service.py`, `review_service.py`, `workflow_service.py`), review invitation cancellation, acceptance quality gates including `min_reviewers` and `require_plagiarism_check` (`decision_service.py`), local plagiarism corpus construction and multi-tenant privacy enforcement (`plagiarism_service.py`), COI-filtered workflow notifications, 17-template safe rendering, and email audit persistence (`notification_service.py`, `email_templates.py`), volumes/issues/production/DOI publication and open-access public reader visibility (`publishing_service.py`), automated production citation/reference validation (`reference_validation_service.py`), and BibTeX/RIS/CSL-JSON citation export plus OAI-PMH / Crossref-style metadata harvesting (`citation_service.py`, backed by `app/api/v1/public.py` and `app/api/v1/indexing.py` with zero new DB tables).
 - **Data / ORM Layer (`app/models/`, `alembic/versions/`):** Declarative SQLAlchemy 2.0 models with explicit foreign keys, unique constraints, check constraints, and portable Alembic migrations.
 - **Adapter Layer (`app/adapters/`):** Abstract interfaces with zero-cost local defaults (`LocalFilesystemStorageAdapter`, `DatabaseEmailAdapter` + optional `SmtpEmailAdapter`, `LocalPlagiarismProvider` and `LocalDocumentMetadataExtractor` backed by the reusable stdlib `similarity.py` core, and `OrcidClient` with offline-safe fallback) cleanly overridable in `pytest` via FastAPI dependency overrides.
 
@@ -30,7 +31,7 @@ flowchart TD
 
 ## 2. Entity-Relationship Diagram (ERD)
 
-Matches the live Alembic schema through revision `0011_add_sla_reminder_tracking_columns`:
+Matches the live Alembic schema through revision `0014_create_reference_validation_reports`:
 
 ```mermaid
 erDiagram
@@ -49,6 +50,15 @@ erDiagram
         bool is_available
         bool is_system_admin
         bool is_active
+    }
+
+    password_reset_tokens {
+        int id PK
+        int user_id FK
+        string token_hash UK
+        datetime expires_at
+        datetime used_at
+        datetime created_at
     }
 
     journals {
@@ -106,6 +116,29 @@ erDiagram
         datetime decided_at
         datetime published_at
         string doi UK
+        int issue_id FK
+        string page_range
+    }
+
+    volumes {
+        int id PK
+        int journal_id FK
+        int number
+        int year
+        string title
+        datetime created_at
+        datetime updated_at
+    }
+
+    issues {
+        int id PK
+        int volume_id FK
+        int number
+        string title
+        string status
+        datetime published_at
+        datetime created_at
+        datetime updated_at
     }
 
     manuscript_authors {
@@ -238,6 +271,19 @@ erDiagram
         datetime created_at
     }
 
+    reference_validation_reports {
+        int id PK
+        int manuscript_id FK
+        int manuscript_version_id FK
+        int version_number
+        string status
+        int in_text_citations_count
+        int references_count
+        text report_json
+        int checked_by_id FK
+        datetime created_at
+    }
+
     editor_invitations {
         int id PK
         int manuscript_id FK
@@ -257,8 +303,12 @@ erDiagram
     journals ||--o{ journal_memberships : "has members"
     journals ||--o{ journal_email_templates : "customizes templates"
     users ||--o{ journal_memberships : "holds roles"
+    users ||--o{ password_reset_tokens : "requests reset"
     users ||--o{ notifications : "receives"
     journals ||--o{ manuscripts : "receives"
+    journals ||--o{ volumes : "publishes"
+    volumes ||--o{ issues : "contains"
+    issues ||--o{ manuscripts : "includes"
     users ||--o{ manuscripts : "submits / handles"
     manuscripts ||--o{ manuscript_authors : "has co-authors"
     manuscripts ||--o{ manuscript_versions : "has versions"
@@ -273,6 +323,9 @@ erDiagram
     users ||--o{ plagiarism_reports : "checked by"
     manuscripts ||--o{ technical_check_reports : "has technical checks"
     manuscript_versions ||--o{ technical_check_reports : "validated by"
+    manuscripts ||--o{ reference_validation_reports : "has reference checks"
+    manuscript_versions ||--o{ reference_validation_reports : "checked by"
+    users ||--o{ reference_validation_reports : "triggered by"
     manuscripts ||--o{ editor_invitations : "has editor invitations"
     users ||--o{ editor_invitations : "invited as editor"
 ```

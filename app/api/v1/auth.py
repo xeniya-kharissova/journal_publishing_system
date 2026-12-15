@@ -1,11 +1,22 @@
-"""Authentication endpoints: register, login, and token refresh."""
+"""Authentication endpoints: register, login, token refresh, and password reset."""
 
 from fastapi import APIRouter, Depends, status
 from sqlalchemy.orm import Session
 
+from app.adapters.email import EmailAdapter
+from app.api.deps import get_email_adapter
 from app.core.config import Settings, get_settings
 from app.core.database import get_db
-from app.schemas.auth import LoginRequest, RefreshRequest, RegisterRequest, TokenResponse
+from app.schemas.auth import (
+    LoginRequest,
+    PasswordResetConfirmRequest,
+    PasswordResetConfirmResponse,
+    PasswordResetRequest,
+    PasswordResetRequestResponse,
+    RefreshRequest,
+    RegisterRequest,
+    TokenResponse,
+)
 from app.schemas.user import UserProfileResponse
 from app.services import auth_service
 
@@ -55,3 +66,33 @@ def refresh(
 ) -> TokenResponse:
     """Exchange a valid refresh token for a fresh JWT access and refresh token pair."""
     return auth_service.refresh_tokens(db, payload, settings)
+
+
+@router.post(
+    "/password-reset/request",
+    response_model=PasswordResetRequestResponse,
+    status_code=status.HTTP_202_ACCEPTED,
+    summary="Request an email password reset",
+)
+def request_password_reset(
+    payload: PasswordResetRequest,
+    db: Session = Depends(get_db),
+    settings: Settings = Depends(get_settings),
+    email_adapter: EmailAdapter = Depends(get_email_adapter),
+) -> PasswordResetRequestResponse:
+    """Always return 202 Accepted and email a single-use reset token for active matching accounts."""
+    return auth_service.request_password_reset(db, payload, settings, email_adapter)
+
+
+@router.post(
+    "/password-reset/confirm",
+    response_model=PasswordResetConfirmResponse,
+    status_code=status.HTTP_200_OK,
+    summary="Confirm a password reset using a single-use token",
+)
+def confirm_password_reset(
+    payload: PasswordResetConfirmRequest,
+    db: Session = Depends(get_db),
+) -> PasswordResetConfirmResponse:
+    """Validate a single-use reset token, update the password, and invalidate other open tokens."""
+    return auth_service.confirm_password_reset(db, payload)
