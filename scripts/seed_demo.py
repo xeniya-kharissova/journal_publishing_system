@@ -18,6 +18,7 @@ from app.core.config import get_settings
 from app.core.database import create_db_engine, create_session_factory
 from app.core.security import hash_password
 from app.models.analytics import ArticleMetricEvent, ArticleMetricEventType
+from app.models.apc import ApcInvoice, ApcInvoiceStatus
 from app.models.decision import EditorialDecision, EditorialDecisionType
 from app.models.editor_invitation import EditorInvitation, EditorInvitationStatus
 from app.models.journal import (
@@ -35,6 +36,7 @@ from app.models.manuscript import (
     ManuscriptVersion,
 )
 from app.models.publishing import Issue, IssueStatus, Volume
+from app.services.apc_service import generate_invoice_number, generate_receipt_number
 from app.services.publishing_service import mint_doi
 from app.models.review import (
     Review,
@@ -63,6 +65,7 @@ class SeedSummary:
     volumes: int = 0
     issues: int = 0
     metric_events: int = 0
+    apc_invoices: int = 0
 
 
 def _escape_pdf_literal(value: str) -> str:
@@ -1229,6 +1232,35 @@ def seed_demo_data(db: Session, storage: StorageAdapter) -> SeedSummary:
                 )
             )
 
+    existing_invoice = db.scalar(
+        select(ApcInvoice.id).where(ApcInvoice.manuscript_id == ms_published.id)
+    )
+    if existing_invoice is None:
+        paid_at = now - timedelta(days=3)
+        demo_invoice = ApcInvoice(
+            invoice_number=generate_invoice_number(
+                journal_id=bio.id,
+                manuscript_id=ms_published.id,
+                issued_at=paid_at,
+            ),
+            manuscript_id=ms_published.id,
+            journal_id=bio.id,
+            payer_user_id=author_2.id,
+            amount_cents=bio.apc_amount_cents,
+            currency=bio.apc_currency,
+            status=ApcInvoiceStatus.PAID.value,
+            paid_at=paid_at,
+            paid_by_id=author_2.id,
+        )
+        db.add(demo_invoice)
+        db.flush()
+        demo_invoice.receipt_number = generate_receipt_number(
+            invoice_id=demo_invoice.id,
+            manuscript_id=ms_published.id,
+            paid_at=paid_at,
+        )
+        db.add(demo_invoice)
+
     db.commit()
 
     return SeedSummary(
@@ -1244,6 +1276,7 @@ def seed_demo_data(db: Session, storage: StorageAdapter) -> SeedSummary:
         volumes=db.query(Volume).count(),
         issues=db.query(Issue).count(),
         metric_events=db.query(ArticleMetricEvent).count(),
+        apc_invoices=db.query(ApcInvoice).count(),
     )
 
 
@@ -1271,6 +1304,7 @@ def main() -> None:
     print(f"  Volumes:      {summary.volumes}")
     print(f"  Issues:       {summary.issues}")
     print(f"  Metric Evts:  {summary.metric_events}")
+    print(f"  APC Invoices: {summary.apc_invoices}")
     print(f"  Demo password for all seeded accounts: {DEMO_PASSWORD}")
 
 

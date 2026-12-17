@@ -31,7 +31,7 @@ flowchart TD
 
 ## 2. Entity-Relationship Diagram (ERD)
 
-Matches the live Alembic schema through revision `0015_create_article_metric_events`:
+Matches the live Alembic schema through revision `0016_create_apc_invoices`:
 
 ```mermaid
 erDiagram
@@ -307,6 +307,30 @@ erDiagram
         datetime created_at
     }
 
+    apc_invoices {
+        int id PK
+        string invoice_number UK
+        int manuscript_id FK,UK
+        int journal_id FK
+        int payer_user_id FK
+        int amount_cents
+        string currency
+        string status
+        bool waiver_requested
+        text waiver_request_reason
+        text waiver_reason
+        int waived_by_id FK
+        datetime waived_at
+        datetime paid_at
+        int paid_by_id FK
+        string receipt_number UK
+        text refund_reason
+        int refunded_by_id FK
+        datetime refunded_at
+        datetime created_at
+        datetime updated_at
+    }
+
     journals ||--|| journal_workflow_configs : "has config"
     journals ||--o{ journal_memberships : "has members"
     journals ||--o{ journal_email_templates : "customizes templates"
@@ -338,6 +362,9 @@ erDiagram
     users ||--o{ editor_invitations : "invited as editor"
     manuscripts ||--o{ article_metric_events : "records engagement"
     journals ||--o{ article_metric_events : "aggregates engagement"
+    manuscripts ||--o| apc_invoices : "billed by"
+    journals ||--o{ apc_invoices : "issues invoices"
+    users ||--o{ apc_invoices : "pays"
 ```
 
 ---

@@ -17,6 +17,7 @@ from app.models.review import Review
 from app.models.user import User
 from app.schemas.decision import EditorialDecisionCreateRequest
 from app.services import (
+    apc_service,
     journal_service,
     manuscript_service,
     notification_service,
@@ -221,6 +222,14 @@ def issue_editorial_decision(
         review_round=manuscript.current_review_round,
     )
     db.add(decision_record)
+    if payload.decision == EditorialDecisionType.ACCEPT:
+        journal = journal_service.get_journal_or_404(db, manuscript.journal_id)
+        apc_service.ensure_invoice_for_accepted_manuscript(
+            db,
+            manuscript=manuscript,
+            journal=journal,
+            commit=False,
+        )
     db.commit()
     db.refresh(decision_record)
     notification_service.notify_decision_issued(

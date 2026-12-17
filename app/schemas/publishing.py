@@ -123,6 +123,20 @@ class ProductionUpdateRequest(BaseModel):
 class PublishManuscriptRequest(ProductionStartRequest):
     """Optional payload when publishing a manuscript from production to published."""
 
+    override_reason: str | None = Field(
+        default=None,
+        max_length=4000,
+        description=(
+            "Chief Editor / System Admin justification when overriding publication quality gates "
+            "(such as unpaid APC invoice on an APC-enabled journal)."
+        ),
+    )
+
+    @field_validator("override_reason")
+    @classmethod
+    def _clean_override_reason(cls, value: str | None) -> str | None:
+        return _clean_optional_str(value)
+
 
 class PublicIssueSummaryResponse(BaseModel):
     """Public summary of a published journal Issue."""

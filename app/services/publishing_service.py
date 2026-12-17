@@ -33,6 +33,7 @@ from app.schemas.publishing import (
 )
 from app.services import (
     analytics_service,
+    apc_service,
     journal_service,
     manuscript_service,
     notification_service,
@@ -452,12 +453,52 @@ def publish_manuscript(
 
     journal = journal_service.get_journal_or_404(db, manuscript.journal_id)
 
+    override_reason = payload.override_reason if payload is not None else None
+    is_chief_or_admin = manuscript_service.has_chief_editorial_access(
+        db,
+        manuscript=manuscript,
+        user=current_user,
+    )
+    if override_reason is not None and not is_chief_or_admin:
+        raise ForbiddenError(
+            "Only a non-conflicted journal Chief Editor or System Admin can override publication quality gates.",
+            code="quality_gate_override_forbidden",
+            details={"journal_id": manuscript.journal_id, "manuscript_id": manuscript.id},
+        )
+
+    effective_override_reason: str | None = None
+    apc_satisfied, apc_invoice = apc_service.is_apc_publication_gate_satisfied(
+        db,
+        manuscript=manuscript,
+        journal=journal,
+    )
+    if not apc_satisfied:
+        if override_reason is None:
+            raise ConflictError(
+                "APC invoice must be paid or waived before publishing in an APC-enabled journal.",
+                code="apc_payment_required",
+                details={
+                    "manuscript_id": manuscript.id,
+                    "journal_id": journal.id,
+                    "invoice_id": apc_invoice.id if apc_invoice is not None else None,
+                    "invoice_status": apc_invoice.status if apc_invoice is not None else None,
+                },
+            )
+        effective_override_reason = override_reason
+
+    base_note = payload.note if payload is not None else None
+    if effective_override_reason is not None:
+        override_tag = f"APC quality gate override: {effective_override_reason}"
+        history_note = f"{base_note} ({override_tag})" if base_note else override_tag
+    else:
+        history_note = base_note
+
     workflow_service.transition_manuscript_status(
         db,
         manuscript=manuscript,
         to_status=ManuscriptStatus.PUBLISHED,
         actor=current_user,
-        note=payload.note if payload else None,
+        note=history_note,
     )
 
     pub_year = (manuscript.published_at or datetime.now(UTC)).year

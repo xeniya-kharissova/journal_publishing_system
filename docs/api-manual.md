@@ -135,7 +135,11 @@ Collection endpoints accept `page` (1-based, default `1`) and `page_size` (`1..1
 | `GET /journals/{id}/analytics` | No | No | No | No | Yes | Yes |
 | `POST/PATCH /journals/{id}/volumes`, `POST /journals/{id}/volumes/{v}/issues`, `PATCH /journals/{id}/issues/{i}` | No | No | No | No | Yes | Yes |
 | `GET /journals/{id}/volumes`, `GET /journals/{id}/volumes/{v}/issues` | No | No | No | Yes (same journal) | Yes | Yes |
-| `POST/PATCH /manuscripts/{id}/production`, `POST /manuscripts/{id}/publish` | No | No | No | Yes (assigned, non-COI) | Yes (non-COI) | Yes |
+| `POST/PATCH /manuscripts/{id}/production`, `POST /manuscripts/{id}/publish` | No | No | No | Yes (assigned, non-COI; no APC override) | Yes (non-COI; + APC override) | Yes (+ APC override) |
+| `GET /manuscripts/{id}/apc-invoice`, `GET /apc-invoices/{id}`, `GET /apc-invoices/{id}/receipt` | No | Submitting author only | No | No | Yes (non-COI) | Yes |
+| `POST /apc-invoices/{id}/pay` | No | Submitting author only | No | No | Yes (non-COI) | Yes |
+| `POST /apc-invoices/{id}/waiver-request` | No | Submitting author only | No | No | No | No |
+| `POST /manuscripts/{id}/apc-invoice`, `GET /journals/{id}/apc-invoices`, `POST /apc-invoices/{id}/{waive,refund}` | No | No | No | No | Yes (non-COI) | Yes |
 | `GET /public/journals/{slug}/volumes`, `GET /public/journals/{slug}/issues/{id}`, `GET /public/articles`, `GET /public/articles/{id}`, `GET /public/articles/{id}/html`, `GET /public/articles/{id}/pdf` | Yes | Yes | Yes | Yes | Yes | Yes |
 
 ### Additional Integration Contracts (Sprint 2 P0)
@@ -308,6 +312,24 @@ Collection endpoints accept `page` (1-based, default `1`) and `page_size` (`1..1
 - **Chief Editor Journal Analytics Dashboard (`GET /api/v1/journals/{journal_id}/analytics?top_limit=10`):**
   - Restricted strictly to the journal's `chief_editor` or `System Admin` (`403 journal_role_required` for authors, reviewers, handling editors, and Chief Editors of other journals; `404` for nonexistent journals).
   - Returns `total_submissions` (excluding unpublished `draft` manuscripts), `submissions_by_status` across all 9 non-draft workflow statuses, `decided_count` / `accepted_count` / `rejected_count`, zero-division-safe `acceptance_rate` and `rejection_rate` in `[0.0, 1.0]`, `avg_days_to_first_decision` (measuring submission to earliest editorial decision or desk rejection) and `avg_days_to_publication` (`null` when no decided/published submissions exist), journal-wide `total_views` and `total_downloads`, and `top_articles` ranked by total engagement (`view_count + download_count`, bounded by `top_limit` `1..50`).
+
+### Optional APC Fee Invoicing, Simulated Payments & Waiver Workflow (14)
+
+- **Automatic & Manual Invoice Issuance:**
+  - When a manuscript is accepted (`POST /api/v1/manuscripts/{manuscript_id}/decisions` with `decision="accept"`) in a journal where `apc_enabled=true`, an `ApcInvoice` (`status="pending"`, `amount_cents=journal.apc_amount_cents`, `currency=journal.apc_currency`, unique `invoice_number`) is automatically created and tied to the manuscript and submitting author. Journals with `apc_enabled=false` do not generate or require invoices.
+  - `POST /api/v1/manuscripts/{manuscript_id}/apc-invoice` (`201 Created`, non-COI Chief Editor or System Admin; `403` otherwise): manually issues an invoice for an `accepted` or `production` manuscript with optional `amount_cents`/`currency` overrides (`409 apc_invoice_already_exists` if already issued; `409 manuscript_not_eligible_for_invoice` for other statuses).
+- **Author Viewing, Simulated Payment, Receipt & Waiver Requests:**
+  - `GET /api/v1/manuscripts/{manuscript_id}/apc-invoice` and `GET /api/v1/apc-invoices/{invoice_id}`: accessible strictly to the submitting author (`payer_user_id`), non-COI journal Chief Editor, or System Admin (`403 apc_invoice_access_forbidden` for other authors or cross-journal editors; `404 apc_invoice_not_found` if absent).
+  - `POST /api/v1/apc-invoices/{invoice_id}/pay`: zero-cost simulated payment (`pending -> paid`) recording `paid_at`, `paid_by_id`, and a unique `receipt_number` (`RCPT-...`) with zero external payment gateway calls. Available to the submitting author (simulated payment) and non-COI Chief Editor / System Admin (mark as paid). Non-`pending` invoices return `409 invalid_invoice_transition`.
+  - `GET /api/v1/apc-invoices/{invoice_id}/receipt`: returns the full payment receipt (`invoice_number`, `receipt_number`, manuscript/journal titles, payer details, `amount_cents`, `currency`, `status`, `paid_at`, optional `refunded_at`) for `paid` or `refunded` invoices (`409 apc_receipt_unavailable` for `pending` or `waived` invoices).
+  - `POST /api/v1/apc-invoices/{invoice_id}/waiver-request`: submitting author only (`403 apc_waiver_request_forbidden` otherwise); records `waiver_requested=true`, written `waiver_request_reason`, and `waiver_requested_at` on a `pending` invoice.
+- **Chief Editor Management, Waivers & Simulated Refunds:**
+  - `GET /api/v1/journals/{journal_id}/apc-invoices?status=pending|paid|waived|refunded&page=1&page_size=20` (journal Chief Editor or System Admin; `403` otherwise): paginated list of journal APC invoices filterable by status.
+  - `POST /api/v1/apc-invoices/{invoice_id}/waive` (non-COI Chief Editor or System Admin; `403 apc_chief_editor_required` for authors or conflicted editors): transitions `pending -> waived` with required audited `waiver_reason`, `waived_by_id`, and `waived_at` (`409 invalid_invoice_transition` for non-`pending` invoices).
+  - `POST /api/v1/apc-invoices/{invoice_id}/refund` (non-COI Chief Editor or System Admin; `403 apc_chief_editor_required` otherwise): issues a zero-cost simulated refund (`paid -> refunded`) with optional `refund_reason`, `refunded_by_id`, and `refunded_at` (`409 invalid_invoice_transition` for non-`paid` invoices).
+- **Publication Quality Gate (`production -> published`):**
+  - When `journal.apc_enabled=true`, `POST /api/v1/manuscripts/{manuscript_id}/publish` requires the manuscript's `ApcInvoice` to be `paid` or `waived`; otherwise it returns `409 Conflict` (`code: "apc_payment_required"`).
+  - A non-conflicted Chief Editor or System Admin may bypass the gate by supplying a non-empty `override_reason` in the publish payload (recorded permanently in `manuscript_status_history.note`); Handling Editors or conflicted Chief Editors supplying `override_reason` receive `403 Forbidden` (`code: "quality_gate_override_forbidden"`).
 
 ---
 
