@@ -299,7 +299,7 @@ def test_chief_editor_listed_as_coauthor_by_user_id_or_email_is_recused(
     )
     ms_id = ms["id"]
 
-    # Both conflicted Chief Editors are strictly recused (non-submitter co-authors lose editorial access)
+    # Both conflicted Chief Editors are strictly recused from all editorial actions.
     for conflicted_headers in (chief_id_headers, chief_email_headers):
         q_resp = client.get(f"/api/v1/journals/{journal['id']}/manuscripts", headers=conflicted_headers)
         assert q_resp.status_code == 200
@@ -314,9 +314,17 @@ def test_chief_editor_listed_as_coauthor_by_user_id_or_email_is_recused(
             == 403
         )
         assert client.post(f"/api/v1/manuscripts/{ms_id}/desk-review", headers=conflicted_headers).status_code == 403
-        assert client.get(f"/api/v1/manuscripts/{ms_id}", headers=conflicted_headers).status_code == 403
-        assert client.get(f"/api/v1/manuscripts/{ms_id}/reviews", headers=conflicted_headers).status_code == 403
-        assert client.get(f"/api/v1/manuscripts/{ms_id}/decisions", headers=conflicted_headers).status_code == 403
+        assert client.get(f"/api/v1/manuscripts/{ms_id}/invitations", headers=conflicted_headers).status_code == 403
+
+    # Email-only co-author (no user_id link) has neither editorial nor registered co-author read access.
+    assert client.get(f"/api/v1/manuscripts/{ms_id}", headers=chief_email_headers).status_code == 403
+    assert client.get(f"/api/v1/manuscripts/{ms_id}/reviews", headers=chief_email_headers).status_code == 403
+    assert client.get(f"/api/v1/manuscripts/{ms_id}/decisions", headers=chief_email_headers).status_code == 403
+
+    # Registered co-author (linked by user_id) retains read-only author access (14c) without editorial access.
+    assert client.get(f"/api/v1/manuscripts/{ms_id}", headers=chief_id_headers).status_code == 200
+    assert client.get(f"/api/v1/manuscripts/{ms_id}/reviews", headers=chief_id_headers).json() == []
+    assert client.get(f"/api/v1/manuscripts/{ms_id}/decisions", headers=chief_id_headers).json() == []
 
     # System Admin can still see it in the editorial queue and assign neutral HE
     admin_queue = client.get(f"/api/v1/journals/{journal['id']}/manuscripts", headers=admin_headers)

@@ -247,10 +247,13 @@ def list_manuscript_decisions_for_user(
     manuscript_id: int,
     current_user: User,
 ) -> list[EditorialDecision]:
-    """List formal editorial decisions for a manuscript (submitting author, editors, System Admin)."""
+    """List formal editorial decisions for a manuscript (authors, editors, System Admin)."""
     manuscript = manuscript_service.get_manuscript_or_404(db, manuscript_id)
     if (
-        manuscript.submitter_id != current_user.id
+        not manuscript_service.is_registered_manuscript_author(
+            manuscript=manuscript,
+            user=current_user,
+        )
         and not manuscript_service.has_editorial_access(
             db,
             manuscript=manuscript,

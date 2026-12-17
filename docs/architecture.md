@@ -31,7 +31,7 @@ flowchart TD
 
 ## 2. Entity-Relationship Diagram (ERD)
 
-Matches the live Alembic schema through revision `0016_create_apc_invoices`:
+Matches the live Alembic schema through revision `0018_create_revoked_tokens`:
 
 ```mermaid
 erDiagram
@@ -69,6 +69,14 @@ erDiagram
         datetime expires_at
         datetime used_at
         datetime created_at
+    }
+
+    revoked_tokens {
+        int id PK
+        string jti UK
+        int user_id FK
+        datetime expires_at
+        datetime revoked_at
     }
 
     journals {
@@ -347,6 +355,7 @@ erDiagram
     users ||--o{ journal_memberships : "holds roles"
     users ||--o{ email_verification_tokens : "verifies email"
     users ||--o{ password_reset_tokens : "requests reset"
+    users ||--o{ revoked_tokens : "revokes refresh tokens"
     users ||--o{ notifications : "receives"
     journals ||--o{ manuscripts : "receives"
     journals ||--o{ volumes : "publishes"

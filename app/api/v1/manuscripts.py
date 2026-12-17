@@ -74,7 +74,12 @@ def create_manuscript_draft(
 @router.get(
     "",
     response_model=PaginatedResponse[ManuscriptResponse],
-    summary="List the authenticated author's submissions",
+    summary="List the authenticated author's submissions and co-authored manuscripts",
+)
+@router.get(
+    "/me",
+    response_model=PaginatedResponse[ManuscriptResponse],
+    summary="List the authenticated author's submissions and co-authored manuscripts",
 )
 def list_my_manuscripts(
     page: int = Query(default=1, ge=1, description="1-based page number."),
@@ -88,7 +93,7 @@ def list_my_manuscripts(
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ) -> PaginatedResponse[ManuscriptResponse]:
-    """Return a paginated list of submissions created by the authenticated user."""
+    """Return a paginated list of submissions created or co-authored by the authenticated user."""
     items, total = manuscript_service.list_my_manuscripts_paginated(
         db,
         current_user=current_user,

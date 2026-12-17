@@ -103,8 +103,13 @@ def create_refresh_token(user_id: int, settings: Settings) -> str:
     return jwt.encode(payload, settings.jwt_secret_key, algorithm=settings.jwt_algorithm)
 
 
-def decode_token(token: str, *, expected_type: str, settings: Settings) -> int:
-    """Decode and validate a JWT token, returning the authenticated user_id."""
+def decode_token_payload(
+    token: str,
+    *,
+    expected_type: str,
+    settings: Settings,
+) -> dict[str, Any]:
+    """Decode and validate a JWT token, returning its validated claims dictionary."""
     try:
         payload = jwt.decode(
             token,
@@ -130,9 +135,21 @@ def decode_token(token: str, *, expected_type: str, settings: Settings) -> int:
         )
 
     try:
-        return int(payload["sub"])
+        int(payload["sub"])
     except (TypeError, ValueError) as exc:
         raise UnauthorizedError(
             "Invalid token subject.",
             code="invalid_token",
         ) from exc
+
+    return payload
+
+
+def decode_token(token: str, *, expected_type: str, settings: Settings) -> int:
+    """Decode and validate a JWT token, returning the authenticated user_id."""
+    payload = decode_token_payload(
+        token,
+        expected_type=expected_type,
+        settings=settings,
+    )
+    return int(payload["sub"])

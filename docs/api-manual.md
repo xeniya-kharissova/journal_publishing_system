@@ -10,6 +10,7 @@ A practical reference for **Frontend**, **QA**, and **Backend** teammates integr
 | --- | --- |
 | API v1 Base URL | `http://127.0.0.1:8000/api/v1` |
 | Health Check | `GET http://127.0.0.1:8000/health` |
+| Readiness Probe | `GET http://127.0.0.1:8000/ready` |
 | Swagger UI | `http://127.0.0.1:8000/docs` |
 | OpenAPI Schema (JSON) | `http://127.0.0.1:8000/openapi.json` |
 
@@ -25,11 +26,13 @@ All API routes are strictly additive under `/api/v1/...`. CORS is pre-configured
    ```http
    Authorization: Bearer <access_token>
    ```
-4. **Refresh** (`POST /api/v1/auth/refresh`): exchange `{ "refresh_token": "<refresh_token>" }` for a fresh token pair when the access token expires. Access tokens cannot be used on `/refresh`, and deactivated accounts are rejected with `403 Forbidden`.
-5. **Email Verification Confirm** (`POST /api/v1/auth/email-verification/confirm`): accepts `{ "token": "<raw_token>" }`, validates token existence, expiry, and unused state (`400 Bad Request` otherwise; `403 Forbidden` if deactivated), sets `user.is_email_verified = true`, marks `used_at`, and atomically invalidates any other open verification tokens for that user (returns `200 OK`).
-6. **Email Verification Resend** (`POST /api/v1/auth/email-verification/resend`, authenticated): returns `202 Accepted`; if the authenticated user is not yet verified, invalidates prior open tokens and dispatches a fresh verification token via `EmailAdapter` (idempotent no-op returning `202` if already verified).
-7. **Password Reset Request** (`POST /api/v1/auth/password-reset/request`): accepts `{ "email": "<email>" }` and always returns a uniform `202 Accepted` response (`{ "message": "..." }`) to prevent user email enumeration. For active matching accounts, generates a cryptographically random single-use token (stored exclusively as a SHA-256 hash in `password_reset_tokens` with a short expiry, default 30 minutes via `PASSWORD_RESET_TOKEN_EXPIRE_MINUTES`) and dispatches reset instructions through `EmailAdapter`.
-8. **Password Reset Confirmation** (`POST /api/v1/auth/password-reset/confirm`): accepts `{ "token": "<raw_token>", "new_password": "<strong password>" }` (enforcing the shared password strength policy), validates token existence, expiry, and unused state (`400 Bad Request` otherwise; `403 Forbidden` if the account has been deactivated), hashes `new_password` with Argon2, marks `user.is_email_verified = true`, marks the token used (`used_at`), and atomically invalidates any other open reset and email verification tokens for that user (returns `200 OK`).
+4. **Refresh** (`POST /api/v1/auth/refresh`): exchange `{ "refresh_token": "<refresh_token>" }` for a fresh token pair when the access token expires. Access tokens cannot be used on `/refresh`, deactivated accounts are rejected with `403 Forbidden`, and refresh tokens whose `jti` has been revoked via `/logout` are rejected with `401 Unauthorized` (`code="token_revoked"`). Legacy refresh tokens lacking a `jti` claim remain backwards-compatible.
+5. **Logout / Refresh Token Revocation** (`POST /api/v1/auth/logout`): accepts `{ "refresh_token": "<refresh_token>" }`, validates the refresh token, idempotently persists its `jti` into `revoked_tokens`, and returns `204 No Content`. Subsequent calls to `/auth/refresh` with that token fail with `401 token_revoked`.
+6. **Email Verification Confirm** (`POST /api/v1/auth/email-verification/confirm`): accepts `{ "token": "<raw_token>" }`, validates token existence, expiry, and unused state (`400 Bad Request` otherwise; `403 Forbidden` if deactivated), sets `user.is_email_verified = true`, marks `used_at`, and atomically invalidates any other open verification tokens for that user (returns `200 OK`).
+7. **Email Verification Resend** (`POST /api/v1/auth/email-verification/resend`, authenticated): returns `202 Accepted`; if the authenticated user is not yet verified, invalidates prior open tokens and dispatches a fresh verification token via `EmailAdapter` (idempotent no-op returning `202` if already verified).
+8. **Password Reset Request** (`POST /api/v1/auth/password-reset/request`): accepts `{ "email": "<email>" }` and always returns a uniform `202 Accepted` response (`{ "message": "..." }`) to prevent user email enumeration. For active matching accounts, generates a cryptographically random single-use token (stored exclusively as a SHA-256 hash in `password_reset_tokens` with a short expiry, default 30 minutes via `PASSWORD_RESET_TOKEN_EXPIRE_MINUTES`) and dispatches reset instructions through `EmailAdapter`.
+9. **Password Reset Confirmation** (`POST /api/v1/auth/password-reset/confirm`): accepts `{ "token": "<raw_token>", "new_password": "<strong password>" }` (enforcing the shared password strength policy), validates token existence, expiry, and unused state (`400 Bad Request` otherwise; `403 Forbidden` if the account has been deactivated), hashes `new_password` with Argon2, marks `user.is_email_verified = true`, marks the token used (`used_at`), and atomically invalidates any other open reset and email verification tokens for that user (returns `200 OK`).
+10. **Auth Rate Limiting (`429 Too Many Requests`)**: `POST /api/v1/auth/login`, `POST /api/v1/auth/password-reset/request`, and `POST /api/v1/auth/email-verification/resend` are protected by a pure-Python in-memory sliding-window rate limiter (`RATE_LIMIT_ENABLED=true` by default; window and per-endpoint thresholds configurable via `RATE_LIMIT_WINDOW_SECONDS`, `RATE_LIMIT_LOGIN_MAX_REQUESTS`, `RATE_LIMIT_PASSWORD_RESET_MAX_REQUESTS`, and `RATE_LIMIT_EMAIL_VERIFICATION_RESEND_MAX_REQUESTS`). Exceeding the limit returns `429 Too Many Requests` with `code="rate_limit_exceeded"` and a `Retry-After` response header.
 
 ---
 
@@ -53,14 +56,16 @@ Every `4xx` and `5xx` response returns the same JSON envelope:
 | HTTP Status | Typical `code` | Meaning |
 | --- | --- | --- |
 | `400` | `bad_request`, `user_inactive`, `invalid_search_query`, `conflicting_queue_filters`, `invalid_reviewer`, `revised_version_required`, `manuscript_version_required`, `abstract_required_for_submission`, `invalid_email_template_event_type`, `invalid_password_reset_token`, `password_reset_token_already_used`, `password_reset_token_expired`, `invalid_email_verification_token`, `email_verification_token_already_used`, `email_verification_token_expired`, `issue_journal_mismatch`, `issue_required_for_publication` | Business precondition failed on input |
-| `401` | `unauthorized`, `invalid_credentials`, `invalid_token` | Missing, expired, or invalid JWT |
+| `401` | `unauthorized`, `invalid_credentials`, `invalid_token`, `token_expired`, `token_revoked` | Missing, expired, revoked, or invalid JWT |
 | `403` | `forbidden`, `account_deactivated`, `email_not_verified`, `journal_role_required`, `chief_editor_or_admin_required`, `chief_editor_required`, `quality_gate_override_forbidden`, `manuscript_access_forbidden`, `manuscript_version_access_forbidden`, `notification_access_forbidden`, `plagiarism_access_forbidden`, `technical_checks_access_forbidden`, `global_sweep_forbidden`, `sla_sweep_forbidden` | Authenticated user lacks required role, ownership, email verification (when `REQUIRE_EMAIL_VERIFICATION=true`), or round-scoped access (or is deactivated / recused due to Self-COI) |
 | `404` | `not_found`, `manuscript_not_found`, `manuscript_version_not_found`, `journal_not_found`, `notification_not_found`, `plagiarism_report_not_found`, `volume_not_found`, `issue_not_found`, `article_not_found` | Resource does not exist |
 | `409` | `conflict`, `invalid_status_transition`, `editor_conflict_of_interest`, `reviewer_conflict_of_interest`, `duplicate_review_invitation`, `invitation_not_cancellable`, `quality_gate_not_met`, `technical_check_failed`, `duplicate_volume_number`, `duplicate_issue_number`, `issue_has_published_articles`, `manuscript_not_in_production`, `duplicate_doi` | State conflict, duplicate, COI, or quality gate failure |
 | `413` | `file_too_large` | Uploaded PDF exceeds `MAX_UPLOAD_SIZE_BYTES` (20 MB) |
 | `415` | `invalid_file_type` | Uploaded file is not `application/pdf` |
 | `422` | `validation_error`, `invalid_pdf_structure`, `unextractable_pdf_text`, `invalid_orcid` | Pydantic request schema validation failed, PDF Preflight Validation rejected a corrupted/image-only PDF, or an ORCID iD failed ISO 7064 checksum validation |
+| `429` | `rate_limit_exceeded` | Sliding-window rate limit exceeded on protected auth endpoints (includes `Retry-After` header) |
 | `500` | `internal_server_error` | Unhandled server error |
+| `503` | `service_unavailable` (or `GET /ready` `{"status": "not_ready", ...}`) | Critical dependency (database or storage directory) is degraded |
 
 ---
 
@@ -106,7 +111,7 @@ Collection endpoints accept `page` (1-based, default `1`) and `page_size` (`1..1
 | Endpoint Group | Public | Author (Owner) | Reviewer (Accepted) | Handling Editor (Assigned) | Chief Editor (Journal) | System Admin |
 | --- | :---: | :---: | :---: | :---: | :---: | :---: |
 | `GET /journals`, `GET /journals/{id}`, `POST /journals/recommend` | Yes | Yes | Yes | Yes | Yes | Yes |
-| `POST /auth/password-reset/request`, `POST /auth/password-reset/confirm`, `POST /auth/email-verification/confirm` | Yes | Yes | Yes | Yes | Yes | Yes |
+| `POST /auth/logout`, `POST /auth/password-reset/request`, `POST /auth/password-reset/confirm`, `POST /auth/email-verification/confirm` | Yes | Yes | Yes | Yes | Yes | Yes |
 | `POST /auth/email-verification/resend` | No | Yes (own) | Yes (own) | Yes (own) | Yes (own) | Yes (own) |
 | `GET /users/me`, `PATCH /users/me`, `GET /users/me/journal-roles` | No | Yes (own) | Yes (own) | Yes (own) | Yes (own) | Yes (own) |
 | `GET /users/search?q=...` | No | No | No | No | Yes (active journal) | Yes |
@@ -116,16 +121,17 @@ Collection endpoints accept `page` (1-based, default `1`) and `page_size` (`1..1
 | `POST/DELETE /journals/{id}/members` | No | No | No | No | Yes | Yes |
 | `GET /journals/{id}/manuscripts` | No | No | No | Yes (assigned only) | Yes | Yes |
 | `POST /manuscripts/extract-metadata`, `GET /orcid/{orcid}` | No | Yes (any auth user) | Yes (any auth user) | Yes (any auth user) | Yes (any auth user) | Yes |
-| `POST /manuscripts`, `PATCH /manuscripts/{id}`, `POST /submit`, `POST /withdraw`, `POST /resubmit` | No | Yes | No | No | No | No |
-| `GET /manuscripts/{id}`, `GET /versions`, `GET /versions/{v}/download` | No | Yes | Yes (masked if DA) | Yes | Yes | Yes |
+| `GET /manuscripts`, `GET /manuscripts/me` | No | Yes (submitted & co-authored) | No | No | No | No |
+| `POST /manuscripts`, `PATCH /manuscripts/{id}`, `POST /submit`, `POST /withdraw`, `POST /resubmit` | No | Yes (submitter only; `403` for co-authors) | No | No | No | No |
+| `GET /manuscripts/{id}`, `GET /versions`, `GET /versions/{v}/download`, `GET /status-history` | No | Yes (submitter & registered co-authors) | Yes (masked if DA) | Yes | Yes | Yes |
 | `POST /manuscripts/{id}/assign-editor` | No | No | No | No | Yes | Yes |
 | `POST /desk-review`, `POST /desk-reject`, `POST /advance-to-review` | No | No | No | Yes | Yes | Yes |
 | `POST/GET /manuscripts/{id}/invitations` | No | No | No | Yes | Yes | Yes |
 | `POST /review-invitations/{id}/cancel` | No | No | No | Yes | Yes | Yes |
 | `GET /review-invitations`, `POST /accept`, `POST /decline`, `POST /review` | No | No | Invited reviewer only | No | No | No |
-| `GET /manuscripts/{id}/reviews` | No | Masked (decided rounds only) | Own review only | Full unmasked | Full unmasked | Full unmasked |
+| `GET /manuscripts/{id}/reviews` | No | Masked (decided rounds only; submitter & registered co-authors) | Own review only | Full unmasked | Full unmasked | Full unmasked |
 | `POST /manuscripts/{id}/decisions` | No | No | No | Yes (no override) | Yes (+ override) | Yes (+ override) |
-| `GET /manuscripts/{id}/decisions` | No | Yes | No | Yes | Yes | Yes |
+| `GET /manuscripts/{id}/decisions` | No | Yes (submitter & registered co-authors) | No | Yes | Yes | Yes |
 | `GET /notifications`, `POST /notifications/{id}/read`, `POST /notifications/read-all` | No | Yes (own) | Yes (own) | Yes (own) | Yes (own) | Yes (own) |
 | `GET /admin/email-logs` | No | No | No | No | No | Yes |
 | `GET/PUT /journals/{id}/email-templates` | No | No | No | No | Yes | Yes |
@@ -158,6 +164,8 @@ Collection endpoints accept `page` (1-based, default `1`) and `page_size` (`1..1
 - **Assignment & Invitation COI Guards:** `POST /api/v1/manuscripts/{manuscript_id}/assign-editor` rejects assigning a manuscript's author or co-author with `409 Conflict` (`code: "editor_conflict_of_interest"`). `POST /api/v1/manuscripts/{manuscript_id}/invitations` additionally rejects inviting the calling editor (`reviewer_id == current_user.id`) or the manuscript's assigned Handling Editor (`reviewer_id == assigned_editor_id`) with `409 Conflict` (`code: "reviewer_conflict_of_interest"`).
 - **Cancel Review Invitation (`POST /api/v1/review-invitations/{invitation_id}/cancel`):** Available to users with editorial access to the manuscript (respecting Self-COI recusal). Permitted only when the invitation is `pending`, or `accepted` with no submitted review (`completed`, `declined`, `cancelled`, and `expired` return `409 Conflict`, `code: "invitation_not_cancellable"`). Transitions status to `cancelled`, preserves the audit record, immediately revokes manuscript/PDF access for that invitation, and allows re-inviting the reviewer in the same round.
 - **Production JWT Secret Guard:** Application startup fails fast with a configuration `ValueError` if `ENVIRONMENT=production` and `JWT_SECRET_KEY` is empty or still set to the default development key.
+- **Registered Co-Author Read-Only Access (14c):** Users linked on a manuscript via `ManuscriptAuthor.user_id == current_user.id` can view the manuscript in `GET /api/v1/manuscripts` and `GET /api/v1/manuscripts/me`, inspect `GET /api/v1/manuscripts/{id}`, list/download versions, view status history, view editorial decisions, and view anonymity-masked author-facing reviews (preserving `double_anonymous`/`single_anonymous` masking and `07b` Self-COI recusal). All mutating author actions (`PATCH`, version upload, `submit`, `resubmit`, `withdraw`) remain strictly restricted to `manuscript.submitter_id == current_user.id` (`403 Forbidden`).
+- **Production Readiness Probe (`GET /ready`, 14c):** Unauthenticated probe alongside `GET /health` executing a lightweight `SELECT 1` database check and verifying the configured storage directory exists and is accessible, returning `200 OK` (`{"status": "ready", "database": "ok", "storage": "ok"}`) when healthy or `503 Service Unavailable` with diagnostic `details` when degraded.
 
 ### Notifications, Pluggable Email Adapter & Per-Journal Templates (08)
 

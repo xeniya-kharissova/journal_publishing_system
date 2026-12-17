@@ -45,6 +45,7 @@ from app.models.review import (
     ReviewInvitationStatus,
     ReviewRecommendation,
 )
+from app.models.revoked_token import RevokedToken
 from app.models.technical_check import TechnicalCheckReport, TechnicalCheckStatus
 from app.models.user import User
 
@@ -87,6 +88,7 @@ __all__ = [
     "ReviewInvitation",
     "ReviewInvitationStatus",
     "ReviewRecommendation",
+    "RevokedToken",
     "TechnicalCheckReport",
     "TechnicalCheckStatus",
     "User",

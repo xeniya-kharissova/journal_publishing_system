@@ -777,7 +777,10 @@ def list_manuscript_reviews_for_user(
     viewer_role: Literal["editor", "author", "reviewer"]
     if manuscript_service.has_editorial_access(db, manuscript=manuscript, user=current_user):
         viewer_role = "editor"
-    elif manuscript.submitter_id == current_user.id:
+    elif manuscript_service.is_registered_manuscript_author(
+        manuscript=manuscript,
+        user=current_user,
+    ):
         viewer_role = "author"
     elif manuscript_service.is_accepted_reviewer(
         db,

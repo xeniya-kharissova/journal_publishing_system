@@ -32,6 +32,12 @@ class RefreshRequest(BaseModel):
     refresh_token: str = Field(..., min_length=1)
 
 
+class LogoutRequest(BaseModel):
+    """Payload for revoking a refresh token on logout."""
+
+    refresh_token: str = Field(..., min_length=1)
+
+
 class TokenResponse(BaseModel):
     """JWT access and refresh token pair."""
 

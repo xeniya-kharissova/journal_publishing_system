@@ -4,16 +4,23 @@ import asyncio
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager, suppress
 import logging
+import os
+from pathlib import Path
 
-from fastapi import FastAPI
+from fastapi import Depends, FastAPI, status
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
 from pydantic import BaseModel
+from sqlalchemy import text
+from sqlalchemy.orm import Session
 
-from app.api.deps import get_email_adapter
+from app.adapters.storage import LocalFilesystemStorageAdapter, StorageAdapter
+from app.api.deps import get_email_adapter, get_storage_adapter
 from app.api.v1.router import api_router
 from app.core.config import Settings, get_settings
-from app.core.database import SessionLocal
+from app.core.database import SessionLocal, get_db
 from app.core.errors import register_exception_handlers
+from app.core.rate_limit import SlidingWindowRateLimiter
 from app.services import sla_service
 
 logger = logging.getLogger(__name__)
@@ -25,6 +32,15 @@ class HealthResponse(BaseModel):
     status: str
     service: str
     version: str
+
+
+class ReadinessResponse(BaseModel):
+    """Production readiness probe payload checking database and file storage health."""
+
+    status: str
+    database: str
+    storage: str
+    details: dict[str, str] | None = None
 
 
 def _execute_background_sweep(cfg: Settings) -> None:
@@ -111,6 +127,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     )
 
     register_exception_handlers(application)
+    application.state.rate_limiter = SlidingWindowRateLimiter()
 
     @application.get(
         "/health",
@@ -123,6 +140,70 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             status="ok",
             service="scholarly-journal-backend",
             version=cfg.app_version,
+        )
+
+    @application.get(
+        "/ready",
+        response_model=ReadinessResponse,
+        responses={
+            200: {"description": "Database and storage are healthy and ready."},
+            503: {"description": "One or more critical dependencies are degraded."},
+        },
+        tags=["System"],
+        summary="Production readiness probe",
+    )
+    def readiness_check(
+        db: Session = Depends(get_db),
+        storage: StorageAdapter = Depends(get_storage_adapter),
+        runtime_settings: Settings = Depends(get_settings),
+    ) -> JSONResponse:
+        details: dict[str, str] = {}
+
+        db_status = "ok"
+        try:
+            db.execute(text("SELECT 1"))
+        except Exception as exc:
+            db_status = "error"
+            details["database"] = f"Database connectivity check failed: {type(exc).__name__}"
+
+        storage_status = "ok"
+        storage_path = (
+            storage.base_dir
+            if isinstance(storage, LocalFilesystemStorageAdapter)
+            else Path(runtime_settings.storage_dir)
+        )
+        try:
+            if (
+                not storage_path.exists()
+                or not storage_path.is_dir()
+                or not os.access(storage_path, os.R_OK | os.W_OK)
+            ):
+                storage_status = "error"
+                details["storage"] = (
+                    f"Storage directory '{storage_path}' does not exist or is not accessible."
+                )
+        except OSError as exc:
+            storage_status = "error"
+            details["storage"] = f"Storage directory check failed: {type(exc).__name__}"
+
+        if db_status == "ok" and storage_status == "ok":
+            return JSONResponse(
+                status_code=status.HTTP_200_OK,
+                content={
+                    "status": "ready",
+                    "database": "ok",
+                    "storage": "ok",
+                },
+            )
+
+        return JSONResponse(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            content={
+                "status": "not_ready",
+                "database": db_status,
+                "storage": storage_status,
+                "details": details,
+            },
         )
 
     application.include_router(api_router)

@@ -15,18 +15,20 @@ from app.core.errors import BadRequestError, ConflictError, ForbiddenError, Unau
 from app.core.security import (
     create_access_token,
     create_refresh_token,
-    decode_token,
+    decode_token_payload,
     hash_password,
     verify_password,
 )
 from app.models.email_verification import EmailVerificationToken
 from app.models.password_reset import PasswordResetToken
+from app.models.revoked_token import RevokedToken
 from app.models.user import User
 from app.schemas.auth import (
     EmailVerificationConfirmRequest,
     EmailVerificationConfirmResponse,
     EmailVerificationResendResponse,
     LoginRequest,
+    LogoutRequest,
     PasswordResetConfirmRequest,
     PasswordResetConfirmResponse,
     PasswordResetRequest,
@@ -188,12 +190,24 @@ def authenticate_user(db: Session, payload: LoginRequest, settings: Settings) ->
 
 
 def refresh_tokens(db: Session, payload: RefreshRequest, settings: Settings) -> TokenResponse:
-    """Validate a refresh token for an active user and issue a fresh token pair."""
-    user_id = decode_token(
+    """Validate a non-revoked refresh token for an active user and issue a fresh token pair."""
+    token_payload = decode_token_payload(
         payload.refresh_token,
         expected_type="refresh",
         settings=settings,
     )
+    user_id = int(token_payload["sub"])
+    raw_jti = token_payload.get("jti")
+    if isinstance(raw_jti, str) and raw_jti.strip():
+        revoked = db.scalar(
+            select(RevokedToken.id).where(RevokedToken.jti == raw_jti.strip())
+        )
+        if revoked is not None:
+            raise UnauthorizedError(
+                "Refresh token has been revoked.",
+                code="token_revoked",
+            )
+
     user = db.get(User, user_id)
     if user is None:
         raise UnauthorizedError(
@@ -214,6 +228,45 @@ def refresh_tokens(db: Session, payload: RefreshRequest, settings: Settings) -> 
         refresh_token=refresh_token,
         expires_in=expires_in,
     )
+
+
+def logout_user(db: Session, payload: LogoutRequest, settings: Settings) -> None:
+    """Idempotently revoke a valid refresh token by recording its jti in revoked_tokens."""
+    token_payload = decode_token_payload(
+        payload.refresh_token,
+        expected_type="refresh",
+        settings=settings,
+    )
+    user_id = int(token_payload["sub"])
+    user = db.get(User, user_id)
+    if user is None:
+        raise UnauthorizedError(
+            "Invalid authentication token.",
+            code="invalid_token",
+        )
+
+    raw_jti = token_payload.get("jti")
+    if not isinstance(raw_jti, str) or not raw_jti.strip():
+        return
+
+    jti = raw_jti.strip()[:64]
+    existing = db.scalar(select(RevokedToken.id).where(RevokedToken.jti == jti))
+    if existing is not None:
+        return
+
+    exp_ts = int(token_payload["exp"])
+    expires_at = datetime.fromtimestamp(exp_ts, tz=UTC)
+    revoked = RevokedToken(
+        jti=jti,
+        user_id=user.id,
+        expires_at=expires_at,
+        revoked_at=datetime.now(UTC),
+    )
+    db.add(revoked)
+    try:
+        db.commit()
+    except IntegrityError:
+        db.rollback()
 
 
 def request_password_reset(

@@ -28,12 +28,14 @@ class AppError(Exception):
         code: str,
         message: str,
         details: Any | None = None,
+        headers: dict[str, str] | None = None,
     ) -> None:
         super().__init__(message)
         self.status_code = status_code
         self.code = code
         self.message = message
         self.details = details
+        self.headers = headers
 
 
 class BadRequestError(AppError):
@@ -180,6 +182,31 @@ class UnprocessableEntityError(AppError):
         )
 
 
+class TooManyRequestsError(AppError):
+    """HTTP 429 Too Many Requests with optional Retry-After header."""
+
+    def __init__(
+        self,
+        message: str = "Too many requests. Please try again later.",
+        *,
+        code: str = "rate_limit_exceeded",
+        details: Any | None = None,
+        retry_after_seconds: int | None = None,
+    ) -> None:
+        headers = (
+            {"Retry-After": str(max(1, int(retry_after_seconds)))}
+            if retry_after_seconds is not None
+            else None
+        )
+        super().__init__(
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+            code=code,
+            message=message,
+            details=details,
+            headers=headers,
+        )
+
+
 _HTTP_STATUS_CODE_MAP: dict[int, str] = {
     400: "bad_request",
     401: "unauthorized",
@@ -205,11 +232,15 @@ def register_exception_handlers(app: FastAPI) -> None:
             message=exc.message,
             details=exc.details,
         )
-        headers = {"WWW-Authenticate": "Bearer"} if exc.status_code == 401 else None
+        headers: dict[str, str] = {}
+        if exc.status_code == 401:
+            headers["WWW-Authenticate"] = "Bearer"
+        if exc.headers:
+            headers.update(exc.headers)
         return JSONResponse(
             status_code=exc.status_code,
             content=jsonable_encoder(payload),
-            headers=headers,
+            headers=headers or None,
         )
 
     @app.exception_handler(RequestValidationError)
