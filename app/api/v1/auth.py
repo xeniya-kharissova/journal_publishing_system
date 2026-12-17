@@ -4,10 +4,14 @@ from fastapi import APIRouter, Depends, status
 from sqlalchemy.orm import Session
 
 from app.adapters.email import EmailAdapter
-from app.api.deps import get_email_adapter
+from app.api.deps import get_current_user, get_email_adapter
 from app.core.config import Settings, get_settings
 from app.core.database import get_db
+from app.models.user import User
 from app.schemas.auth import (
+    EmailVerificationConfirmRequest,
+    EmailVerificationConfirmResponse,
+    EmailVerificationResendResponse,
     LoginRequest,
     PasswordResetConfirmRequest,
     PasswordResetConfirmResponse,
@@ -32,9 +36,16 @@ router = APIRouter(prefix="/auth", tags=["Authentication"])
 def register(
     payload: RegisterRequest,
     db: Session = Depends(get_db),
+    settings: Settings = Depends(get_settings),
+    email_adapter: EmailAdapter = Depends(get_email_adapter),
 ) -> UserProfileResponse:
     """Create a new platform user with a unique email and securely hashed password."""
-    user = auth_service.register_user(db, payload)
+    user = auth_service.register_user(
+        db,
+        payload,
+        settings=settings,
+        email_adapter=email_adapter,
+    )
     return UserProfileResponse.model_validate(user)
 
 
@@ -96,3 +107,38 @@ def confirm_password_reset(
 ) -> PasswordResetConfirmResponse:
     """Validate a single-use reset token, update the password, and invalidate other open tokens."""
     return auth_service.confirm_password_reset(db, payload)
+
+
+@router.post(
+    "/email-verification/confirm",
+    response_model=EmailVerificationConfirmResponse,
+    status_code=status.HTTP_200_OK,
+    summary="Confirm an account's email address using a single-use token",
+)
+def confirm_email_verification(
+    payload: EmailVerificationConfirmRequest,
+    db: Session = Depends(get_db),
+) -> EmailVerificationConfirmResponse:
+    """Validate a single-use verification token, mark the user's email verified, and invalidate other open tokens."""
+    return auth_service.confirm_email_verification(db, payload)
+
+
+@router.post(
+    "/email-verification/resend",
+    response_model=EmailVerificationResendResponse,
+    status_code=status.HTTP_202_ACCEPTED,
+    summary="Resend an email verification token for the authenticated user",
+)
+def resend_email_verification(
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+    settings: Settings = Depends(get_settings),
+    email_adapter: EmailAdapter = Depends(get_email_adapter),
+) -> EmailVerificationResendResponse:
+    """Invalidate open tokens and dispatch a fresh verification email (idempotent no-op if already verified)."""
+    return auth_service.resend_email_verification(
+        db,
+        current_user=current_user,
+        settings=settings,
+        email_adapter=email_adapter,
+    )

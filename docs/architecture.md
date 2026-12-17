@@ -50,6 +50,16 @@ erDiagram
         bool is_available
         bool is_system_admin
         bool is_active
+        bool is_email_verified
+    }
+
+    email_verification_tokens {
+        int id PK
+        int user_id FK
+        string token_hash UK
+        datetime expires_at
+        datetime used_at
+        datetime created_at
     }
 
     password_reset_tokens {
@@ -335,6 +345,7 @@ erDiagram
     journals ||--o{ journal_memberships : "has members"
     journals ||--o{ journal_email_templates : "customizes templates"
     users ||--o{ journal_memberships : "holds roles"
+    users ||--o{ email_verification_tokens : "verifies email"
     users ||--o{ password_reset_tokens : "requests reset"
     users ||--o{ notifications : "receives"
     journals ||--o{ manuscripts : "receives"

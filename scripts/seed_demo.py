@@ -183,6 +183,7 @@ def _get_or_create_user(
         max_active_reviews=5,
         is_system_admin=is_system_admin,
         is_active=True,
+        is_email_verified=True,
     )
     db.add(user)
     db.flush()

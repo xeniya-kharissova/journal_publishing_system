@@ -5,6 +5,7 @@ from app.models.analytics import ArticleMetricEvent, ArticleMetricEventType
 from app.models.apc import ApcInvoice, ApcInvoiceStatus
 from app.models.decision import EditorialDecision, EditorialDecisionType
 from app.models.editor_invitation import EditorInvitation, EditorInvitationStatus
+from app.models.email_verification import EmailVerificationToken
 from app.models.journal import (
     AnonymityMode,
     Journal,
@@ -61,6 +62,7 @@ __all__ = [
     "EmailLog",
     "EmailLogStatus",
     "EmailProvider",
+    "EmailVerificationToken",
     "Issue",
     "IssueStatus",
     "Journal",

@@ -13,6 +13,53 @@ from app.core.errors import UnauthorizedError
 
 _password_hasher = PasswordHasher()
 
+COMMON_WEAK_PASSWORDS: frozenset[str] = frozenset(
+    {
+        "password",
+        "password1",
+        "password123",
+        "12345678",
+        "123456789",
+        "1234567890",
+        "qwerty123",
+        "qwertyuiop",
+        "abc12345",
+        "letmein1",
+        "welcome1",
+        "admin123",
+        "iloveyou1",
+        "changeme1",
+        "passw0rd",
+    }
+)
+
+
+def validate_password_strength(password: str, *, email: str | None = None) -> str:
+    """Validate password strength rules for registration and password reset."""
+    if len(password) < 8 or len(password) > 128:
+        raise ValueError("Password must be between 8 and 128 characters long.")
+
+    if len(set(password)) == 1:
+        raise ValueError("Password must not consist of a single repeated character.")
+
+    normalized = password.strip().lower()
+    if normalized in COMMON_WEAK_PASSWORDS:
+        raise ValueError("Password is too common. Please choose a stronger password.")
+
+    if email is not None and normalized == email.strip().lower():
+        raise ValueError("Password must not match your email address.")
+
+    if not any("A" <= ch <= "Z" for ch in password):
+        raise ValueError("Password must contain at least one uppercase letter (A-Z).")
+
+    if not any("a" <= ch <= "z" for ch in password):
+        raise ValueError("Password must contain at least one lowercase letter (a-z).")
+
+    if not any("0" <= ch <= "9" for ch in password):
+        raise ValueError("Password must contain at least one digit (0-9).")
+
+    return password
+
 
 def hash_password(plain_password: str) -> str:
     """Hash a plaintext password using Argon2id."""
