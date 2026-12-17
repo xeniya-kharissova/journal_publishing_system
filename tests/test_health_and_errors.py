@@ -1,5 +1,6 @@
 """Tests for health check, OpenAPI/Swagger UI, CORS, SQLite FK pragma, and error envelopes."""
 
+import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import text
 from sqlalchemy.orm import Session
@@ -44,6 +45,8 @@ def test_cors_allows_configured_frontend_origin(client: TestClient) -> None:
 
 
 def test_sqlite_foreign_key_enforcement_is_enabled(db_session: Session) -> None:
+    if db_session.get_bind().dialect.name != "sqlite":
+        pytest.skip("PRAGMA foreign_keys is SQLite-specific; PostgreSQL enforces foreign keys natively.")
     result = db_session.execute(text("PRAGMA foreign_keys")).scalar()
     assert result == 1
 

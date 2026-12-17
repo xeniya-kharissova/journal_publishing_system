@@ -3,7 +3,7 @@
 from logging.config import fileConfig
 
 from alembic import context
-from sqlalchemy import pool
+from sqlalchemy import Connection, pool, text
 
 from app.core.config import get_settings
 from app.core.database import create_db_engine
@@ -41,6 +41,23 @@ def run_migrations_offline() -> None:
         context.run_migrations()
 
 
+def _ensure_wide_alembic_version_table(connection: Connection) -> None:
+    """Ensure alembic_version.version_num fits descriptive revision IDs (>32 chars) on PostgreSQL."""
+    if connection.dialect.name != "postgresql":
+        return
+    connection.execute(
+        text(
+            "CREATE TABLE IF NOT EXISTS alembic_version ("
+            "version_num VARCHAR(128) NOT NULL, "
+            "CONSTRAINT alembic_version_pkc PRIMARY KEY (version_num)"
+            ")"
+        )
+    )
+    connection.execute(
+        text("ALTER TABLE alembic_version ALTER COLUMN version_num TYPE VARCHAR(128)")
+    )
+
+
 def run_migrations_online() -> None:
     """Run migrations in 'online' mode."""
     url = _resolve_database_url()
@@ -62,6 +79,7 @@ def run_migrations_online() -> None:
         )
 
         with context.begin_transaction():
+            _ensure_wide_alembic_version_table(connection)
             context.run_migrations()
 
     connectable.dispose()
