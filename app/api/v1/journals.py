@@ -9,6 +9,7 @@ from app.core.pagination import PaginatedResponse
 from app.models.journal import JournalRole
 from app.models.manuscript import ManuscriptStatus
 from app.models.user import User
+from app.schemas.analytics import JournalAnalyticsResponse
 from app.schemas.journal import (
     JournalCreateRequest,
     JournalMemberAssignRequest,
@@ -26,6 +27,7 @@ from app.schemas.notification import (
 )
 from app.schemas.sla import WorkflowDelaySeverity, WorkflowDelaysResponse
 from app.services import (
+    analytics_service,
     journal_service,
     matching_service,
     notification_service,
@@ -344,4 +346,28 @@ def get_journal_workflow_delays(
         journal_id=journal_id,
         current_user=actor,
         severity_filter=severity,
+    )
+
+
+@router.get(
+    "/{journal_id}/analytics",
+    response_model=JournalAnalyticsResponse,
+    summary="View journal submission & article analytics (Chief Editor or System Admin)",
+)
+def get_journal_analytics(
+    journal_id: int,
+    top_limit: int = Query(
+        default=10,
+        ge=1,
+        le=50,
+        description="Maximum number of top published articles to return.",
+    ),
+    _actor: User = Depends(require_journal_roles(JournalRole.CHIEF_EDITOR)),
+    db: Session = Depends(get_db),
+) -> JournalAnalyticsResponse:
+    """Return submission funnel counts, acceptance/rejection rates, turnaround times, and top articles."""
+    return analytics_service.get_journal_analytics(
+        db,
+        journal_id=journal_id,
+        top_limit=top_limit,
     )

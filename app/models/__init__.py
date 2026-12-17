@@ -1,6 +1,7 @@
 """SQLAlchemy ORM models registry."""
 
 from app.core.database import Base
+from app.models.analytics import ArticleMetricEvent, ArticleMetricEventType
 from app.models.decision import EditorialDecision, EditorialDecisionType
 from app.models.editor_invitation import EditorInvitation, EditorInvitationStatus
 from app.models.journal import (
@@ -47,6 +48,8 @@ from app.models.user import User
 
 __all__ = [
     "AnonymityMode",
+    "ArticleMetricEvent",
+    "ArticleMetricEventType",
     "Base",
     "EditorialDecision",
     "EditorialDecisionType",

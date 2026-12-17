@@ -11,6 +11,7 @@ from app.adapters.email import EmailAdapter
 from app.adapters.reference_verification import ReferenceVerificationClient
 from app.adapters.storage import StorageAdapter
 from app.core.errors import BadRequestError, ConflictError, ForbiddenError, NotFoundError
+from app.models.analytics import ArticleMetricEventType
 from app.models.journal import Journal
 from app.models.manuscript import Manuscript, ManuscriptStatus, ManuscriptVersion
 from app.models.publishing import Issue, IssueStatus, Volume
@@ -31,6 +32,7 @@ from app.schemas.publishing import (
     VolumeUpdateRequest,
 )
 from app.services import (
+    analytics_service,
     journal_service,
     manuscript_service,
     notification_service,
@@ -554,7 +556,12 @@ def get_published_manuscript_or_404(db: Session, *, manuscript_id: int) -> Manus
     return manuscript
 
 
-def _serialize_public_article_summary(manuscript: Manuscript) -> PublicArticleSummaryResponse:
+def _serialize_public_article_summary(
+    manuscript: Manuscript,
+    *,
+    view_count: int = 0,
+    download_count: int = 0,
+) -> PublicArticleSummaryResponse:
     issue = manuscript.issue
     volume = issue.volume if issue is not None else None
     authors = [
@@ -586,11 +593,22 @@ def _serialize_public_article_summary(manuscript: Manuscript) -> PublicArticleSu
         authors=authors,
         html_url=f"/api/v1/public/articles/{manuscript.id}/html",
         pdf_url=f"/api/v1/public/articles/{manuscript.id}/pdf",
+        view_count=view_count,
+        download_count=download_count,
     )
 
 
-def _serialize_public_article_detail(manuscript: Manuscript) -> PublicArticleDetailResponse:
-    summary = _serialize_public_article_summary(manuscript)
+def _serialize_public_article_detail(
+    manuscript: Manuscript,
+    *,
+    view_count: int = 0,
+    download_count: int = 0,
+) -> PublicArticleDetailResponse:
+    summary = _serialize_public_article_summary(
+        manuscript,
+        view_count=view_count,
+        download_count=download_count,
+    )
     issue = manuscript.issue
     volume = issue.volume if issue is not None else None
     return PublicArticleDetailResponse(
@@ -681,6 +699,11 @@ def get_public_issue_toc(
         ).all()
     )
 
+    counts_map = analytics_service.get_article_metric_counts_map(
+        db,
+        manuscript_ids=[article.id for article in articles],
+    )
+
     return PublicIssueDetailResponse(
         id=issue.id,
         volume_id=issue.volume_id,
@@ -694,7 +717,14 @@ def get_public_issue_toc(
         title=issue.title,
         status=IssueStatus(issue.status),
         published_at=issue.published_at,
-        articles=[_serialize_public_article_summary(article) for article in articles],
+        articles=[
+            _serialize_public_article_summary(
+                article,
+                view_count=counts_map.get(article.id, (0, 0))[0],
+                download_count=counts_map.get(article.id, (0, 0))[1],
+            )
+            for article in articles
+        ],
     )
 
 
@@ -747,7 +777,18 @@ def search_public_articles_paginated(
             .limit(page_size)
         ).all()
     )
-    return [_serialize_public_article_summary(m) for m in rows], int(total)
+    counts_map = analytics_service.get_article_metric_counts_map(
+        db,
+        manuscript_ids=[m.id for m in rows],
+    )
+    return [
+        _serialize_public_article_summary(
+            m,
+            view_count=counts_map.get(m.id, (0, 0))[0],
+            download_count=counts_map.get(m.id, (0, 0))[1],
+        )
+        for m in rows
+    ], int(total)
 
 
 def get_public_article_detail(
@@ -757,7 +798,16 @@ def get_public_article_detail(
 ) -> PublicArticleDetailResponse:
     """Return full public bibliographic metadata for a published article."""
     manuscript = get_published_manuscript_or_404(db, manuscript_id=manuscript_id)
-    return _serialize_public_article_detail(manuscript)
+    counts_map = analytics_service.get_article_metric_counts_map(
+        db,
+        manuscript_ids=[manuscript.id],
+    )
+    views, downloads = counts_map.get(manuscript.id, (0, 0))
+    return _serialize_public_article_detail(
+        manuscript,
+        view_count=views,
+        download_count=downloads,
+    )
 
 
 def _get_latest_version_or_404(db: Session, *, manuscript: Manuscript) -> ManuscriptVersion:
@@ -878,7 +928,7 @@ def render_public_article_html(db: Session, *, manuscript_id: int) -> str:
     pdf_url = f"/api/v1/public/articles/{manuscript.id}/pdf"
     body_html = _format_extracted_text_as_html(version.extracted_text)
 
-    return f"""<!DOCTYPE html>
+    html_content = f"""<!DOCTYPE html>
 <html lang="en">
 <head>
   <meta charset="utf-8" />
@@ -926,6 +976,12 @@ def render_public_article_html(db: Session, *, manuscript_id: int) -> str:
 </body>
 </html>
 """
+    analytics_service.record_article_metric_event(
+        db,
+        manuscript=manuscript,
+        event_type=ArticleMetricEventType.VIEW,
+    )
+    return html_content
 
 
 def download_public_article_pdf(
@@ -946,5 +1002,10 @@ def download_public_article_pdf(
             details={"manuscript_id": manuscript.id, "version_number": version.version_number},
         ) from exc
 
+    analytics_service.record_article_metric_event(
+        db,
+        manuscript=manuscript,
+        event_type=ArticleMetricEventType.DOWNLOAD,
+    )
     download_filename = f"{manuscript.journal.slug}_{manuscript.id}.pdf"
     return pdf_bytes, download_filename

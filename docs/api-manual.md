@@ -132,6 +132,7 @@ Collection endpoints accept `page` (1-based, default `1`) and `page_size` (`1..1
 | `GET /manuscripts/{id}/recommended-reviewers` | No | No | No | Yes (non-COI) | Yes (non-COI) | Yes |
 | `POST /admin/automation/run-sweep` | No | No | No | No | Yes (own `journal_id`) | Yes (global or `journal_id`) |
 | `GET /journals/{id}/workflow-delays` | No | No | No | Yes (assigned only) | Yes | Yes |
+| `GET /journals/{id}/analytics` | No | No | No | No | Yes | Yes |
 | `POST/PATCH /journals/{id}/volumes`, `POST /journals/{id}/volumes/{v}/issues`, `PATCH /journals/{id}/issues/{i}` | No | No | No | No | Yes | Yes |
 | `GET /journals/{id}/volumes`, `GET /journals/{id}/volumes/{v}/issues` | No | No | No | Yes (same journal) | Yes | Yes |
 | `POST/PATCH /manuscripts/{id}/production`, `POST /manuscripts/{id}/publish` | No | No | No | Yes (assigned, non-COI) | Yes (non-COI) | Yes |
@@ -271,9 +272,9 @@ Collection endpoints accept `page` (1-based, default `1`) and `page_size` (`1..1
   - `GET /api/v1/public/journals/{journal_slug}/volumes`: returns volumes containing at least one `published` issue for an active journal (draft issues and inactive journals hidden).
   - `GET /api/v1/public/journals/{journal_slug}/issues/{issue_id}`: returns published issue metadata and table of contents (published articles only; `draft` issues return `404`).
   - `GET /api/v1/public/articles?q=<query>&journal_slug=<optional>&year=<optional>&page=1&page_size=20`: paginated search across published articles in active journals matching `title`, `abstract`, `keywords`, or `DOI`.
-  - `GET /api/v1/public/articles/{manuscript_id}`: returns full published bibliographic metadata (ordered authors with affiliations & ORCIDs, DOI, issue/volume info, abstract, `html_url`, `pdf_url`); unpublished articles return `404`.
-  - `GET /api/v1/public/articles/{manuscript_id}/html`: returns a clean, XSS-escaped server-rendered HTML5 view (`text/html`) assembled from manuscript metadata + structured paragraphs from the latest version's `extracted_text` + PDF download link (`404` for unpublished).
-  - `GET /api/v1/public/articles/{manuscript_id}/pdf`: streams the latest published version PDF (`application/pdf`, `404` for unpublished).
+  - `GET /api/v1/public/articles/{manuscript_id}`: returns full published bibliographic metadata (ordered authors with affiliations & ORCIDs, DOI, issue/volume info, abstract, `html_url`, `pdf_url`, plus aggregate `view_count` and `download_count`); unpublished articles return `404`.
+  - `GET /api/v1/public/articles/{manuscript_id}/html`: returns a clean, XSS-escaped server-rendered HTML5 view (`text/html`) assembled from manuscript metadata + structured paragraphs from the latest version's `extracted_text` + PDF download link (`404` for unpublished), and automatically records an anonymous `view` `ArticleMetricEvent`.
+  - `GET /api/v1/public/articles/{manuscript_id}/pdf`: streams the latest published version PDF (`application/pdf`, `404` for unpublished), and automatically records an anonymous `download` `ArticleMetricEvent`.
 
 ### Automated Citation & Reference Validation in Production (11b)
 
@@ -298,6 +299,15 @@ Collection endpoints accept `page` (1-based, default `1`) and `page_size` (`1..1
   - `GET /api/v1/indexing/articles?journal_slug=<optional>&from_date=<optional>&until_date=<optional>&page=1&page_size=20`: returns `PaginatedResponse[IndexingArticleRecord]` containing OAI-PMH / Crossref-style JSON records (`oai_identifier`, `datestamp`, `set_spec`, `article_id`, `type="journal-article"`, `doi`, `title`, `abstract`, `keywords`, `subject_area`, ordered `authors` with `given`/`family`/`affiliation`/`orcid`, `journal` metadata, `volume`, `issue`, `page_range`, `publication_year`, `published_at`, and canonical `urls` for detail/HTML/PDF/BibTeX/RIS/CSL-JSON).
   - Strictly excludes all unpublished manuscripts, articles in `draft` issues, and articles belonging to inactive journals.
   - `from_date` and `until_date` accept ISO 8601 date strings (`YYYY-MM-DD`, treated as inclusive UTC day bounds) or full ISO 8601 datetimes; malformed values return `400 invalid_date_format` and inverted ranges (`from_date > until_date`) return `400 invalid_date_range`.
+
+### Journal & Article Analytics (13)
+
+- **Anonymous Public Engagement Tracking:**
+  - `GET /api/v1/public/articles/{manuscript_id}/html` automatically persists an anonymous `view` event in `article_metric_events`; `GET /api/v1/public/articles/{manuscript_id}/pdf` automatically persists an anonymous `download` event (only on successful delivery; `404` requests never record events).
+  - All public article metadata payloads (`GET /api/v1/public/articles/{manuscript_id}`, `GET /api/v1/public/articles`, and `GET /api/v1/public/journals/{journal_slug}/issues/{issue_id}`) expose additive aggregate `view_count` and `download_count` integers computed via batch aggregation.
+- **Chief Editor Journal Analytics Dashboard (`GET /api/v1/journals/{journal_id}/analytics?top_limit=10`):**
+  - Restricted strictly to the journal's `chief_editor` or `System Admin` (`403 journal_role_required` for authors, reviewers, handling editors, and Chief Editors of other journals; `404` for nonexistent journals).
+  - Returns `total_submissions` (excluding unpublished `draft` manuscripts), `submissions_by_status` across all 9 non-draft workflow statuses, `decided_count` / `accepted_count` / `rejected_count`, zero-division-safe `acceptance_rate` and `rejection_rate` in `[0.0, 1.0]`, `avg_days_to_first_decision` (measuring submission to earliest editorial decision or desk rejection) and `avg_days_to_publication` (`null` when no decided/published submissions exist), journal-wide `total_views` and `total_downloads`, and `top_articles` ranked by total engagement (`view_count + download_count`, bounded by `top_limit` `1..50`).
 
 ---
 

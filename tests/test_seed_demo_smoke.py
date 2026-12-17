@@ -35,6 +35,7 @@ def test_seed_demo_is_idempotent_and_populates_all_stages(
     assert first.decisions == 2
     assert first.volumes == 2
     assert first.issues == 3
+    assert first.metric_events == 8
 
 
 def test_seeded_demo_users_authenticate_and_use_core_endpoints(
@@ -136,9 +137,22 @@ def test_seeded_demo_users_authenticate_and_use_core_endpoints(
     pub_articles = client.get("/api/v1/public/articles?q=Single-Cell")
     assert pub_articles.status_code == 200
     assert pub_articles.json()["total"] == 1
-    pub_id = pub_articles.json()["items"][0]["id"]
+    pub_item = pub_articles.json()["items"][0]
+    pub_id = pub_item["id"]
+    assert pub_item["view_count"] == 5
+    assert pub_item["download_count"] == 3
     assert client.get(f"/api/v1/public/articles/{pub_id}/html").status_code == 200
     assert client.get(f"/api/v1/public/articles/{pub_id}/pdf").status_code == 200
+
+    # Chief Editor of open-bio-data inspects journal analytics reflecting updated engagement
+    chief_bio_headers = _login_headers(client, "chief.bio@journal-platform.org")
+    analytics_resp = client.get(
+        f"/api/v1/journals/{journals['open-bio-data']['id']}/analytics",
+        headers=chief_bio_headers,
+    )
+    assert analytics_resp.status_code == 200
+    assert analytics_resp.json()["total_views"] == 6
+    assert analytics_resp.json()["total_downloads"] == 4
 
     # Seeded COI demo scenarios: shared_affiliation and prior_coauthorship surfaced on JCS submitted manuscript
     sub_id = ms_by_status["submitted"]["id"]

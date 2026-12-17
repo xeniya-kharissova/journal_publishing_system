@@ -17,6 +17,7 @@ from app.adapters.storage import LocalFilesystemStorageAdapter, StorageAdapter
 from app.core.config import get_settings
 from app.core.database import create_db_engine, create_session_factory
 from app.core.security import hash_password
+from app.models.analytics import ArticleMetricEvent, ArticleMetricEventType
 from app.models.decision import EditorialDecision, EditorialDecisionType
 from app.models.editor_invitation import EditorInvitation, EditorInvitationStatus
 from app.models.journal import (
@@ -61,6 +62,7 @@ class SeedSummary:
     decisions: int
     volumes: int = 0
     issues: int = 0
+    metric_events: int = 0
 
 
 def _escape_pdf_literal(value: str) -> str:
@@ -1202,6 +1204,30 @@ def seed_demo_data(db: Session, storage: StorageAdapter) -> SeedSummary:
             publication_year=ms_published.published_at.year,
         )
     db.add(ms_published)
+    db.flush()
+
+    existing_metric_event = db.scalar(
+        select(ArticleMetricEvent.id).where(ArticleMetricEvent.manuscript_id == ms_published.id)
+    )
+    if existing_metric_event is None:
+        for idx in range(5):
+            db.add(
+                ArticleMetricEvent(
+                    manuscript_id=ms_published.id,
+                    journal_id=bio.id,
+                    event_type=ArticleMetricEventType.VIEW.value,
+                    created_at=now - timedelta(hours=36 - idx * 4),
+                )
+            )
+        for idx in range(3):
+            db.add(
+                ArticleMetricEvent(
+                    manuscript_id=ms_published.id,
+                    journal_id=bio.id,
+                    event_type=ArticleMetricEventType.DOWNLOAD.value,
+                    created_at=now - timedelta(hours=24 - idx * 5),
+                )
+            )
 
     db.commit()
 
@@ -1217,6 +1243,7 @@ def seed_demo_data(db: Session, storage: StorageAdapter) -> SeedSummary:
         decisions=db.query(EditorialDecision).count(),
         volumes=db.query(Volume).count(),
         issues=db.query(Issue).count(),
+        metric_events=db.query(ArticleMetricEvent).count(),
     )
 
 
@@ -1243,6 +1270,7 @@ def main() -> None:
     print(f"  Decisions:    {summary.decisions}")
     print(f"  Volumes:      {summary.volumes}")
     print(f"  Issues:       {summary.issues}")
+    print(f"  Metric Evts:  {summary.metric_events}")
     print(f"  Demo password for all seeded accounts: {DEMO_PASSWORD}")
 
 

@@ -183,6 +183,8 @@ class PublicArticleSummaryResponse(BaseModel):
     authors: list[PublicArticleAuthorResponse]
     html_url: str
     pdf_url: str
+    view_count: int = 0
+    download_count: int = 0
 
 
 class PublicArticleDetailResponse(PublicArticleSummaryResponse):

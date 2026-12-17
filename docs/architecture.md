@@ -23,7 +23,7 @@ flowchart TD
 ```
 
 - **API / Router Layer (`app/api/v1/`, `app/api/deps.py`, `app/schemas/`):** Handles HTTP routing, request validation (including ISO 7064 ORCID normalization), pagination, Bearer JWT extraction, per-journal and cross-journal RBAC dependencies (`get_current_user`, `require_system_admin`, `require_chief_editor_or_admin`, `require_journal_roles`), adapter dependency factories (`get_storage_adapter`, `get_email_adapter`, `get_plagiarism_provider`, `get_metadata_extractor`, `get_orcid_client`), and structured JSON error envelopes. Never contains raw business rules. Application startup (`app/main.py` + `app/core/config.py`) also enforces a fail-fast production JWT secret guard when `ENVIRONMENT=production`.
-- **Service Layer (`app/services/`):** Owns all business invariants — centralized state-machine transitions (`workflow_service.py`), active-user guards and minimal-projection directory search (`user_service.py`, `journal_service.py`), hard PDF Preflight Validation (`invalid_pdf_structure` / `unextractable_pdf_text`), stateless metadata extraction and non-destructive draft auto-fill (`manuscript_service.py`), ORCID lookup validation (`orcid_service.py`), automated technical/structure/double-anonymous leak screening and `require_technical_check_pass` pre-review gate (`technical_check_service.py`, `workflow_service.py`), pure-Python TF-IDF journal/editor/reviewer auto-matching with quotas, availability, reliability metrics, and deterministic 3-rule COI (`matching_service.py`), editorial Self-COI recusal (`is_manuscript_author_or_coauthor` + `has_editorial_access`), round-scoped reviewer version access, role- and anonymity-aware DTO/filename projection (`manuscript_service.py`, `review_service.py`, `workflow_service.py`), review invitation cancellation, acceptance quality gates including `min_reviewers` and `require_plagiarism_check` (`decision_service.py`), local plagiarism corpus construction and multi-tenant privacy enforcement (`plagiarism_service.py`), COI-filtered workflow notifications, 17-template safe rendering, and email audit persistence (`notification_service.py`, `email_templates.py`), volumes/issues/production/DOI publication and open-access public reader visibility (`publishing_service.py`), automated production citation/reference validation (`reference_validation_service.py`), and BibTeX/RIS/CSL-JSON citation export plus OAI-PMH / Crossref-style metadata harvesting (`citation_service.py`, backed by `app/api/v1/public.py` and `app/api/v1/indexing.py` with zero new DB tables).
+- **Service Layer (`app/services/`):** Owns all business invariants — centralized state-machine transitions (`workflow_service.py`), active-user guards and minimal-projection directory search (`user_service.py`, `journal_service.py`), hard PDF Preflight Validation (`invalid_pdf_structure` / `unextractable_pdf_text`), stateless metadata extraction and non-destructive draft auto-fill (`manuscript_service.py`), ORCID lookup validation (`orcid_service.py`), automated technical/structure/double-anonymous leak screening and `require_technical_check_pass` pre-review gate (`technical_check_service.py`, `workflow_service.py`), pure-Python TF-IDF journal/editor/reviewer auto-matching with quotas, availability, reliability metrics, and deterministic 3-rule COI (`matching_service.py`), editorial Self-COI recusal (`is_manuscript_author_or_coauthor` + `has_editorial_access`), round-scoped reviewer version access, role- and anonymity-aware DTO/filename projection (`manuscript_service.py`, `review_service.py`, `workflow_service.py`), review invitation cancellation, acceptance quality gates including `min_reviewers` and `require_plagiarism_check` (`decision_service.py`), local plagiarism corpus construction and multi-tenant privacy enforcement (`plagiarism_service.py`), COI-filtered workflow notifications, 17-template safe rendering, and email audit persistence (`notification_service.py`, `email_templates.py`), volumes/issues/production/DOI publication and open-access public reader visibility (`publishing_service.py`), automated production citation/reference validation (`reference_validation_service.py`), BibTeX/RIS/CSL-JSON citation export plus OAI-PMH / Crossref-style metadata harvesting (`citation_service.py`, backed by `app/api/v1/public.py` and `app/api/v1/indexing.py` with zero new DB tables), and anonymous public article view/download tracking plus Chief Editor journal analytics (`analytics_service.py`).
 - **Data / ORM Layer (`app/models/`, `alembic/versions/`):** Declarative SQLAlchemy 2.0 models with explicit foreign keys, unique constraints, check constraints, and portable Alembic migrations.
 - **Adapter Layer (`app/adapters/`):** Abstract interfaces with zero-cost local defaults (`LocalFilesystemStorageAdapter`, `DatabaseEmailAdapter` + optional `SmtpEmailAdapter`, `LocalPlagiarismProvider` and `LocalDocumentMetadataExtractor` backed by the reusable stdlib `similarity.py` core, and `OrcidClient` with offline-safe fallback) cleanly overridable in `pytest` via FastAPI dependency overrides.
 
@@ -31,7 +31,7 @@ flowchart TD
 
 ## 2. Entity-Relationship Diagram (ERD)
 
-Matches the live Alembic schema through revision `0014_create_reference_validation_reports`:
+Matches the live Alembic schema through revision `0015_create_article_metric_events`:
 
 ```mermaid
 erDiagram
@@ -299,6 +299,14 @@ erDiagram
         datetime updated_at
     }
 
+    article_metric_events {
+        int id PK
+        int manuscript_id FK
+        int journal_id FK
+        string event_type
+        datetime created_at
+    }
+
     journals ||--|| journal_workflow_configs : "has config"
     journals ||--o{ journal_memberships : "has members"
     journals ||--o{ journal_email_templates : "customizes templates"
@@ -328,6 +336,8 @@ erDiagram
     users ||--o{ reference_validation_reports : "triggered by"
     manuscripts ||--o{ editor_invitations : "has editor invitations"
     users ||--o{ editor_invitations : "invited as editor"
+    manuscripts ||--o{ article_metric_events : "records engagement"
+    journals ||--o{ article_metric_events : "aggregates engagement"
 ```
 
 ---
