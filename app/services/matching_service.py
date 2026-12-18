@@ -190,7 +190,7 @@ def evaluate_coi_for_candidates(
     linked_coauthor_ids = {
         ca.user_id
         for ca in manuscript.co_authors
-        if ca.user_id is not None and not ca.affiliation
+        if ca.user_id is not None
     }
     linked_users_by_id: dict[int, User] = {}
     if linked_coauthor_ids:
@@ -207,7 +207,7 @@ def evaluate_coi_for_candidates(
         norm_ca_aff = _normalize_affiliation(ca.affiliation)
         if norm_ca_aff:
             author_affiliations.add(norm_ca_aff)
-        elif ca.user_id is not None and ca.user_id in linked_users_by_id:
+        if ca.user_id is not None and ca.user_id in linked_users_by_id:
             norm_linked = _normalize_affiliation(linked_users_by_id[ca.user_id].affiliation)
             if norm_linked:
                 author_affiliations.add(norm_linked)

@@ -11,12 +11,13 @@ from pypdf import PdfReader
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.adapters.similarity import tokenize_raw_words
+from app.adapters.plagiarism import LocalPlagiarismProvider, PlagiarismCorpusDocument
+from app.adapters.similarity import clamp_similarity_percentage, tokenize_raw_words
 from app.adapters.storage import StorageAdapter
 from app.core.errors import ForbiddenError
 from app.core.orcid import is_valid_orcid
 from app.models.journal import AnonymityMode
-from app.models.manuscript import Manuscript, ManuscriptVersion
+from app.models.manuscript import Manuscript, ManuscriptStatus, ManuscriptVersion
 from app.models.technical_check import TechnicalCheckReport, TechnicalCheckStatus
 from app.models.user import User
 from app.schemas.technical_check import (
@@ -24,7 +25,7 @@ from app.schemas.technical_check import (
     TechnicalCheckRuleResult,
     TechnicalCheckSeverity,
 )
-from app.services import journal_service, manuscript_service
+from app.services import journal_service, manuscript_service, plagiarism_service
 
 MIN_TECHNICAL_CHECK_WORD_COUNT = 100
 DOUBLE_ANONYMOUS_HEADER_CHARS = 1500
@@ -34,6 +35,7 @@ LOW_ENTROPY_WINDOW_WORDS = 60
 LOW_ENTROPY_WINDOW_STEP = 20
 LOW_ENTROPY_MAX_UNIQUE_RATIO = 0.25
 LOW_ENTROPY_MAX_BITS = 3.5
+PRIOR_REJECTED_SIMILARITY_THRESHOLD = 30.0
 
 _TORTURED_PHRASES: tuple[str, ...] = (
     "counterfeit consciousness",
@@ -567,6 +569,111 @@ def _evaluate_text_integrity_anomalies(
     )
 
 
+def _evaluate_prior_rejected_resubmission(
+    db: Session,
+    *,
+    manuscript: Manuscript,
+    version: ManuscriptVersion,
+) -> TechnicalCheckRuleResult:
+    """Detect high similarity against previously rejected manuscripts in the SAME journal only."""
+    rejected_rows = db.execute(
+        select(Manuscript, ManuscriptVersion)
+        .join(
+            ManuscriptVersion,
+            (ManuscriptVersion.manuscript_id == Manuscript.id)
+            & (ManuscriptVersion.version_number == Manuscript.current_version_number),
+        )
+        .where(
+            Manuscript.journal_id == manuscript.journal_id,
+            Manuscript.id != manuscript.id,
+            Manuscript.status == ManuscriptStatus.REJECTED.value,
+            Manuscript.current_version_number > 0,
+        )
+        .order_by(Manuscript.id.asc())
+    ).all()
+
+    if not rejected_rows:
+        return TechnicalCheckRuleResult(
+            rule="prior_rejected_resubmission",
+            passed=True,
+            severity=TechnicalCheckSeverity.INFO,
+            message="No high-similarity match against previously rejected manuscripts in this journal.",
+            details={
+                "threshold_percent": PRIOR_REJECTED_SIMILARITY_THRESHOLD,
+                "prior_rejected_manuscript_id": None,
+                "highest_similarity_score": 0.0,
+                "matches": [],
+            },
+        )
+
+    target_text = plagiarism_service.build_manuscript_comparison_text(manuscript, version)
+    corpus: list[PlagiarismCorpusDocument] = []
+    version_by_ms_id: dict[int, int] = {}
+    for rejected_ms, rejected_ver in rejected_rows:
+        corpus.append(
+            PlagiarismCorpusDocument(
+                document_id=rejected_ms.id,
+                text=plagiarism_service.build_manuscript_comparison_text(
+                    rejected_ms,
+                    rejected_ver,
+                ),
+            )
+        )
+        version_by_ms_id[rejected_ms.id] = rejected_ver.version_number
+
+    result = LocalPlagiarismProvider().check_similarity(
+        target_document_id=manuscript.id,
+        target_text=target_text,
+        corpus=corpus,
+    )
+
+    highest_score = 0.0
+    flagged_matches: list[dict[str, Any]] = []
+    for match in result.matches:
+        score = clamp_similarity_percentage(match.similarity_score)
+        if score > highest_score:
+            highest_score = score
+        if score >= PRIOR_REJECTED_SIMILARITY_THRESHOLD:
+            flagged_matches.append(
+                {
+                    "manuscript_id": match.document_id,
+                    "version_number": version_by_ms_id.get(match.document_id),
+                    "similarity_score": score,
+                }
+            )
+
+    if flagged_matches:
+        top = flagged_matches[0]
+        return TechnicalCheckRuleResult(
+            rule="prior_rejected_resubmission",
+            passed=False,
+            severity=TechnicalCheckSeverity.WARNING,
+            message=(
+                f"Potential resubmission closely matching previously rejected manuscript "
+                f"#{top['manuscript_id']} ({top['similarity_score']:.1f}% similarity) in this journal."
+            ),
+            details={
+                "threshold_percent": PRIOR_REJECTED_SIMILARITY_THRESHOLD,
+                "prior_rejected_manuscript_id": top["manuscript_id"],
+                "highest_similarity_score": highest_score,
+                "matches": flagged_matches,
+            },
+        )
+
+    return TechnicalCheckRuleResult(
+        rule="prior_rejected_resubmission",
+        passed=True,
+        severity=TechnicalCheckSeverity.INFO,
+        message="No high-similarity match against previously rejected manuscripts in this journal.",
+        details={
+            "threshold_percent": PRIOR_REJECTED_SIMILARITY_THRESHOLD,
+            "prior_rejected_manuscript_id": None,
+            "highest_similarity_score": highest_score,
+            "matches": [],
+        },
+    )
+
+
 def run_technical_check_for_manuscript(
     db: Session,
     *,
@@ -729,6 +836,15 @@ def run_technical_check_for_manuscript(
 
     # Rule 9: Text Integrity & Anomaly Signals (warning on tortured phrases / repetitive blocks).
     checks.append(_evaluate_text_integrity_anomalies(extracted_text))
+
+    # Rule 10: Prior Rejected Resubmission Detection (same-journal only, non-blocking warning).
+    checks.append(
+        _evaluate_prior_rejected_resubmission(
+            db,
+            manuscript=manuscript,
+            version=version,
+        )
+    )
 
     overall_status = (
         TechnicalCheckStatus.PASSED

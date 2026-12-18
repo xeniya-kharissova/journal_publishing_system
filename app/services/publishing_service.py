@@ -345,6 +345,17 @@ def start_production(
     """Transition an accepted manuscript into production, optionally assigning issue and page_range."""
     manuscript = manuscript_service.get_manuscript_or_404(db, manuscript_id)
     _require_editorial_access(db, manuscript=manuscript, user=current_user)
+
+    # Validate state machine transition first so terminal/invalid states consistently yield 409 Conflict.
+    if manuscript.status != ManuscriptStatus.ACCEPTED.value:
+        workflow_service.transition_manuscript_status(
+            db,
+            manuscript=manuscript,
+            to_status=ManuscriptStatus.PRODUCTION,
+            actor=current_user,
+            note=payload.note if payload else None,
+        )
+
     _apply_production_assignment(db, manuscript=manuscript, payload=payload)
 
     workflow_service.transition_manuscript_status(
