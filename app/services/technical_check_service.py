@@ -1,7 +1,9 @@
 """Automated pre-review technical, scholarly structure, and double-anonymous leak screening."""
 
+from collections import Counter
 import io
 import json
+import math
 import re
 from typing import Any
 
@@ -20,11 +22,42 @@ from app.models.user import User
 from app.schemas.technical_check import (
     TechnicalCheckReportResponse,
     TechnicalCheckRuleResult,
+    TechnicalCheckSeverity,
 )
 from app.services import journal_service, manuscript_service
 
 MIN_TECHNICAL_CHECK_WORD_COUNT = 100
 DOUBLE_ANONYMOUS_HEADER_CHARS = 1500
+REPETITIVE_SENTENCE_MIN_WORDS = 6
+REPETITIVE_SENTENCE_MIN_COUNT = 4
+LOW_ENTROPY_WINDOW_WORDS = 60
+LOW_ENTROPY_WINDOW_STEP = 20
+LOW_ENTROPY_MAX_UNIQUE_RATIO = 0.25
+LOW_ENTROPY_MAX_BITS = 3.5
+
+_TORTURED_PHRASES: tuple[str, ...] = (
+    "counterfeit consciousness",
+    "bosom peril",
+    "flag to clamor ratio",
+    "colossal information",
+    "profound neural",
+    "arbitrary woodland",
+    "irregular timberland",
+    "guileless bayes",
+    "bolster vector machine",
+    "fluffy rationale",
+    "hereditary calculation",
+    "mean squared blunder",
+    "fake neural organization",
+)
+_TORTURED_PHRASE_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = tuple(
+    (
+        phrase,
+        re.compile(r"\b" + r"\s+".join(re.escape(part) for part in phrase.split()) + r"\b", re.IGNORECASE),
+    )
+    for phrase in _TORTURED_PHRASES
+)
+_SENTENCE_BOUNDARY_RE = re.compile(r"[.!?\n]+")
 
 _ABSTRACT_HEADING_RE = re.compile(
     r"^\s*(?:(?:\d+(?:\.\d+)*|[IVX]+)\.?\s+)?(?:abstract|summary)\b(?:\s*[:.\-—–])?",
@@ -40,6 +73,64 @@ _REFERENCES_HEADING_RE = re.compile(
     r"^\s*(?:(?:\d+(?:\.\d+)*|[IVX]+)\.?\s+)?"
     r"(?:references|bibliography|works\s+cited|literature\s+cited)\b(?:\s*[:.\-—–])?",
     re.IGNORECASE | re.MULTILINE,
+)
+_METHODOLOGY_HEADING_RE = re.compile(
+    r"^\s*(?:(?:\d+(?:\.\d+)*|[IVX]+)\.?\s+)?"
+    r"(?:materials?\s+and\s+methods?|experimental\s+methods?|research\s+methodology|"
+    r"study\s+design(?:\s+and\s+methods?)?|methodology|methods?)"
+    r"(?:\s*[:.\-—–]\s*.*|\s*)$",
+    re.IGNORECASE | re.MULTILINE,
+)
+_DATA_AVAILABILITY_RE = re.compile(
+    r"\b(?:data\s+(?:and\s+(?:code|materials?)\s+)?availability(?:\s+statement)?|"
+    r"availability\s+of\s+data(?:\s+and\s+(?:code|materials?))?)\b",
+    re.IGNORECASE,
+)
+_CODE_AVAILABILITY_RE = re.compile(
+    r"\b(?:(?:data\s+and\s+)?code\s+availability(?:\s+statement)?|"
+    r"software\s+availability(?:\s+statement)?|"
+    r"availability\s+of\s+(?:data\s+and\s+)?code)\b",
+    re.IGNORECASE,
+)
+_REPOSITORY_URL_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
+    (
+        "github",
+        re.compile(r"(?:https?://)?(?:www\.)?github\.com/[^\s<>()\[\]{}\"']+", re.IGNORECASE),
+    ),
+    (
+        "zenodo",
+        re.compile(
+            r"(?:https?://)?(?:(?:www\.)?zenodo\.org/[^\s<>()\[\]{}\"']+|"
+            r"(?:dx\.)?doi\.org/10\.5281/zenodo\.[^\s<>()\[\]{}\"']+)",
+            re.IGNORECASE,
+        ),
+    ),
+    (
+        "osf",
+        re.compile(r"(?:https?://)?(?:www\.)?osf\.io/[^\s<>()\[\]{}\"']+", re.IGNORECASE),
+    ),
+    (
+        "figshare",
+        re.compile(
+            r"(?:https?://)?(?:(?:www\.)?figshare\.com/[^\s<>()\[\]{}\"']+|"
+            r"(?:dx\.)?doi\.org/10\.6084/m9\.figshare\.[^\s<>()\[\]{}\"']+)",
+            re.IGNORECASE,
+        ),
+    ),
+    (
+        "dryad",
+        re.compile(
+            r"(?:https?://)?(?:(?:www\.)?datadryad\.org/[^\s<>()\[\]{}\"']+|"
+            r"(?:dx\.)?doi\.org/10\.5061/dryad\.[^\s<>()\[\]{}\"']+)",
+            re.IGNORECASE,
+        ),
+    ),
+)
+_P_VALUE_RE = re.compile(
+    r"(?<![A-Za-z0-9_.\-/])\b(?P<label>p(?:[\s\-]+values?)?)\s*"
+    r"(?P<op><=|>=|[=<>≤≥])\s*"
+    r"(?P<val>[+\-−]?(?:\d+\.\d+|\.\d+|\d+)(?:[eE][+\-−]?\d+)?)(?!\w)",
+    re.IGNORECASE,
 )
 _TITLE_PREFIX_RE = re.compile(
     r"^(?:(?:dr|prof|professor|mr|mrs|ms|mx|sir|rev)\.?\s+)+",
@@ -223,6 +314,259 @@ def _evaluate_double_anonymous_leak_check(
     )
 
 
+def _evaluate_methodology_and_reproducibility(
+    extracted_text: str,
+) -> TechnicalCheckRuleResult:
+    """Advisory, non-blocking check for Methodology and Data/Code Availability signals."""
+    has_methodology = _METHODOLOGY_HEADING_RE.search(extracted_text) is not None
+    has_data_availability = _DATA_AVAILABILITY_RE.search(extracted_text) is not None
+    has_code_availability = _CODE_AVAILABILITY_RE.search(extracted_text) is not None
+
+    detected_repositories: list[str] = []
+    repository_urls: list[str] = []
+    seen_urls: set[str] = set()
+    for repo_name, pattern in _REPOSITORY_URL_PATTERNS:
+        matches = [m.group(0).rstrip(".,;:!?\"'") for m in pattern.finditer(extracted_text)]
+        matches = [url for url in matches if url]
+        if matches:
+            detected_repositories.append(repo_name)
+            for url in matches:
+                key = url.lower()
+                if key not in seen_urls:
+                    seen_urls.add(key)
+                    repository_urls.append(url)
+
+    detected_repositories.sort()
+    has_reproducibility = (
+        has_data_availability or has_code_availability or bool(detected_repositories)
+    )
+
+    repro_parts: list[str] = []
+    if has_data_availability:
+        repro_parts.append("Data Availability")
+    if has_code_availability:
+        repro_parts.append("Code Availability")
+    if detected_repositories:
+        repro_parts.append(f"repositories: {', '.join(detected_repositories)}")
+
+    if has_methodology and has_reproducibility:
+        message = (
+            f"Methodology section and reproducibility signals detected ({'; '.join(repro_parts)})."
+        )
+    elif has_methodology:
+        message = (
+            "Methodology section detected; no explicit Data/Code Availability statement or "
+            "open-research repository link detected (advisory)."
+        )
+    elif has_reproducibility:
+        message = (
+            f"Reproducibility signals detected ({'; '.join(repro_parts)}); no explicit "
+            "Methodology heading detected (advisory)."
+        )
+    else:
+        message = (
+            "Advisory: no explicit Methodology heading or Data/Code Availability signals detected."
+        )
+
+    return TechnicalCheckRuleResult(
+        rule="methodology_and_reproducibility",
+        passed=True,
+        severity=TechnicalCheckSeverity.INFO,
+        message=message,
+        details={
+            "has_methodology_section": has_methodology,
+            "has_data_availability": has_data_availability,
+            "has_code_availability": has_code_availability,
+            "detected_repositories": detected_repositories,
+            "repository_urls": repository_urls,
+            "has_reproducibility_signals": has_reproducibility,
+        },
+    )
+
+
+def _evaluate_statistical_sanity(
+    extracted_text: str,
+) -> TechnicalCheckRuleResult:
+    """Detect mathematically impossible p-values (p < 0 or p > 1.0) as a human-review warning."""
+    valid_count = 0
+    flagged: list[dict[str, Any]] = []
+    seen_flagged: set[str] = set()
+
+    for match in _P_VALUE_RE.finditer(extracted_text):
+        raw_expr = " ".join(match.group(0).split())
+        label = match.group("label").strip().lower()
+        op = match.group("op")
+        raw_val = match.group("val").replace("−", "-")
+        is_explicit_p_value = len(label) > 1
+        has_decimal_or_exp = "." in raw_val or "e" in raw_val.lower()
+
+        try:
+            numeric_val = float(raw_val)
+        except ValueError:
+            continue
+
+        # Skip bare integer math variables like "p = 2" or "p > 1" unless explicitly "p-value".
+        if not is_explicit_p_value and not has_decimal_or_exp and numeric_val > 1.0:
+            continue
+        if not is_explicit_p_value and not has_decimal_or_exp and op == ">" and numeric_val == 1.0:
+            continue
+
+        reason: str | None = None
+        if numeric_val < 0.0 or (op == "<" and numeric_val == 0.0):
+            reason = "p_value_below_zero"
+        elif numeric_val > 1.0 or (op == ">" and numeric_val == 1.0):
+            reason = "p_value_above_one"
+
+        if reason is not None:
+            key = raw_expr.lower()
+            if key not in seen_flagged:
+                seen_flagged.add(key)
+                flagged.append(
+                    {
+                        "raw": raw_expr,
+                        "value": numeric_val,
+                        "reason": reason,
+                    }
+                )
+        else:
+            valid_count += 1
+
+    if flagged:
+        preview = ", ".join(item["raw"] for item in flagged[:5])
+        return TechnicalCheckRuleResult(
+            rule="statistical_sanity",
+            passed=False,
+            severity=TechnicalCheckSeverity.WARNING,
+            message=(
+                f"Detected {len(flagged)} mathematically impossible p-value(s) requiring "
+                f"editorial review: {preview}."
+            ),
+            details={
+                "valid_p_value_count": valid_count,
+                "flagged_p_values": flagged,
+            },
+        )
+
+    return TechnicalCheckRuleResult(
+        rule="statistical_sanity",
+        passed=True,
+        severity=TechnicalCheckSeverity.INFO,
+        message=(
+            f"All {valid_count} detected p-value(s) fall within the valid [0, 1] range."
+            if valid_count > 0
+            else "No mathematically impossible p-values detected."
+        ),
+        details={
+            "valid_p_value_count": valid_count,
+            "flagged_p_values": [],
+        },
+    )
+
+
+def _shannon_entropy_bits(tokens: list[str]) -> float:
+    total = len(tokens)
+    if total == 0:
+        return 0.0
+    counts = Counter(tokens)
+    return -sum((c / total) * math.log2(c / total) for c in counts.values())
+
+
+def _evaluate_text_integrity_anomalies(
+    extracted_text: str,
+) -> TechnicalCheckRuleResult:
+    """Detect known scholarly tortured phrases and severely repetitive / low-entropy text blocks."""
+    normalized_text = " ".join(extracted_text.split())
+    matched_tortured = [
+        phrase
+        for phrase, pattern in _TORTURED_PHRASE_PATTERNS
+        if pattern.search(normalized_text) is not None
+    ]
+
+    # 1. Detect exact repeated sentences/blocks (>= 6 words repeated >= 4 times).
+    sentence_counts: Counter[str] = Counter()
+    sentence_originals: dict[str, str] = {}
+    for raw_sentence in _SENTENCE_BOUNDARY_RE.split(extracted_text):
+        cleaned = " ".join(raw_sentence.split()).strip()
+        if not cleaned:
+            continue
+        words = [w for w in tokenize_raw_words(cleaned) if any(ch.isalpha() for ch in w)]
+        if len(words) < REPETITIVE_SENTENCE_MIN_WORDS:
+            continue
+        norm_key = " ".join(words)
+        sentence_counts[norm_key] += 1
+        sentence_originals.setdefault(norm_key, cleaned)
+
+    repeated_sentences = [
+        {
+            "excerpt": sentence_originals[key][:160],
+            "occurrences": count,
+        }
+        for key, count in sentence_counts.most_common(5)
+        if count >= REPETITIVE_SENTENCE_MIN_COUNT
+    ]
+
+    # 2. Detect low-entropy / low lexical diversity sliding windows over alphabetic words.
+    alpha_words = [w for w in tokenize_raw_words(extracted_text) if any(ch.isalpha() for ch in w)]
+    min_unique_ratio: float | None = None
+    min_entropy: float | None = None
+    low_entropy_detected = False
+
+    if len(alpha_words) >= LOW_ENTROPY_WINDOW_WORDS:
+        last_start = len(alpha_words) - LOW_ENTROPY_WINDOW_WORDS
+        starts = list(range(0, last_start + 1, LOW_ENTROPY_WINDOW_STEP))
+        if starts[-1] != last_start:
+            starts.append(last_start)
+
+        for start in starts:
+            window = alpha_words[start : start + LOW_ENTROPY_WINDOW_WORDS]
+            unique_ratio = len(set(window)) / LOW_ENTROPY_WINDOW_WORDS
+            entropy = _shannon_entropy_bits(window)
+            if min_unique_ratio is None or unique_ratio < min_unique_ratio:
+                min_unique_ratio = unique_ratio
+            if min_entropy is None or entropy < min_entropy:
+                min_entropy = entropy
+            if (
+                unique_ratio < LOW_ENTROPY_MAX_UNIQUE_RATIO
+                and entropy < LOW_ENTROPY_MAX_BITS
+            ):
+                low_entropy_detected = True
+
+    repetitive_blocks_detected = bool(repeated_sentences) or low_entropy_detected
+    has_anomalies = bool(matched_tortured) or repetitive_blocks_detected
+
+    details: dict[str, Any] = {
+        "tortured_phrases": matched_tortured,
+        "repetitive_blocks_detected": repetitive_blocks_detected,
+        "repeated_sentences": repeated_sentences,
+        "min_window_unique_ratio": round(min_unique_ratio, 4) if min_unique_ratio is not None else None,
+        "min_window_entropy": round(min_entropy, 4) if min_entropy is not None else None,
+    }
+
+    if has_anomalies:
+        reasons: list[str] = []
+        if matched_tortured:
+            reasons.append(f"{len(matched_tortured)} tortured phrase(s)")
+        if repetitive_blocks_detected:
+            reasons.append("severely repetitive / low-entropy text block(s)")
+        return TechnicalCheckRuleResult(
+            rule="text_integrity_anomalies",
+            passed=False,
+            severity=TechnicalCheckSeverity.WARNING,
+            message=(
+                f"Text integrity warning for editorial review: detected {' and '.join(reasons)}."
+            ),
+            details=details,
+        )
+
+    return TechnicalCheckRuleResult(
+        rule="text_integrity_anomalies",
+        passed=True,
+        severity=TechnicalCheckSeverity.INFO,
+        message="No tortured phrases or severely repetitive text blocks detected.",
+        details=details,
+    )
+
+
 def run_technical_check_for_manuscript(
     db: Session,
     *,
@@ -377,9 +721,22 @@ def run_technical_check_for_manuscript(
         )
     )
 
+    # Rule 7: Methodology & Reproducibility Presence Signals (advisory, non-blocking).
+    checks.append(_evaluate_methodology_and_reproducibility(extracted_text))
+
+    # Rule 8: Statistical Sanity Check (warning on mathematically impossible p-values).
+    checks.append(_evaluate_statistical_sanity(extracted_text))
+
+    # Rule 9: Text Integrity & Anomaly Signals (warning on tortured phrases / repetitive blocks).
+    checks.append(_evaluate_text_integrity_anomalies(extracted_text))
+
     overall_status = (
         TechnicalCheckStatus.PASSED
-        if all(rule.passed for rule in checks)
+        if all(
+            rule.passed
+            for rule in checks
+            if rule.severity == TechnicalCheckSeverity.ERROR
+        )
         else TechnicalCheckStatus.FAILED
     )
     report = TechnicalCheckReport(
