@@ -7,13 +7,14 @@ from app.api.deps import get_current_user, require_chief_editor_or_admin
 from app.core.database import get_db
 from app.core.pagination import PaginatedResponse
 from app.models.user import User
+from app.schemas.analytics import ReviewerStatsResponse
 from app.schemas.user import (
     UserJournalRoleResponse,
     UserProfileResponse,
     UserProfileUpdateRequest,
     UserSearchItemResponse,
 )
-from app.services import journal_service, user_service
+from app.services import analytics_service, journal_service, user_service
 
 router = APIRouter(prefix="/users", tags=["User Profiles"])
 
@@ -54,6 +55,19 @@ def get_my_journal_roles(
 ) -> list[UserJournalRoleResponse]:
     """Return actual active-journal role memberships for the authenticated user."""
     return journal_service.list_user_active_journal_roles(db, user_id=current_user.id)
+
+
+@router.get(
+    "/me/reviewer-stats",
+    response_model=ReviewerStatsResponse,
+    summary="Get the authenticated user's reviewer engagement statistics",
+)
+def get_my_reviewer_stats(
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> ReviewerStatsResponse:
+    """Return review engagement, workload, and turnaround metrics across all journals."""
+    return analytics_service.get_my_reviewer_stats(db, current_user=current_user)
 
 
 @router.get(

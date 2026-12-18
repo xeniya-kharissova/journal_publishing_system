@@ -9,7 +9,7 @@ from app.core.pagination import PaginatedResponse
 from app.models.journal import JournalRole
 from app.models.manuscript import ManuscriptStatus
 from app.models.user import User
-from app.schemas.analytics import JournalAnalyticsResponse
+from app.schemas.analytics import JournalAnalyticsResponse, JournalReviewerStatsResponse
 from app.schemas.journal import (
     JournalCreateRequest,
     JournalMemberAssignRequest,
@@ -370,4 +370,23 @@ def get_journal_analytics(
         db,
         journal_id=journal_id,
         top_limit=top_limit,
+    )
+
+
+@router.get(
+    "/{journal_id}/reviewer-stats",
+    response_model=JournalReviewerStatsResponse,
+    summary="View per-reviewer workload and reliability statistics (Chief Editor, Handling Editor, or System Admin)",
+)
+def get_journal_reviewer_stats(
+    journal_id: int,
+    _actor: User = Depends(
+        require_journal_roles(JournalRole.CHIEF_EDITOR, JournalRole.HANDLING_EDITOR)
+    ),
+    db: Session = Depends(get_db),
+) -> JournalReviewerStatsResponse:
+    """Return per-reviewer invitation counts, completion rates, turnaround times, and workload for this journal."""
+    return analytics_service.get_journal_reviewer_stats(
+        db,
+        journal_id=journal_id,
     )

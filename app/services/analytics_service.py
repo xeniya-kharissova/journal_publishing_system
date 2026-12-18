@@ -1,15 +1,25 @@
-"""Business logic for anonymous article metric events and Chief Editor journal analytics."""
+"""Business logic for anonymous article metric events, journal analytics, and reviewer statistics."""
 
+from collections import defaultdict
 from collections.abc import Sequence
 from datetime import UTC, datetime
 
 from sqlalchemy import func, select
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, selectinload
 
 from app.models.analytics import ArticleMetricEvent, ArticleMetricEventType
 from app.models.decision import EditorialDecision
+from app.models.journal import JournalMembership, JournalRole
 from app.models.manuscript import Manuscript, ManuscriptStatus, ManuscriptStatusHistory
-from app.schemas.analytics import JournalAnalyticsResponse, TopArticleMetricItem
+from app.models.review import ReviewInvitation, ReviewInvitationStatus
+from app.models.user import User
+from app.schemas.analytics import (
+    JournalAnalyticsResponse,
+    JournalReviewerStatsItem,
+    JournalReviewerStatsResponse,
+    ReviewerStatsResponse,
+    TopArticleMetricItem,
+)
 from app.services import journal_service
 
 _SUBMISSION_STATUSES: tuple[ManuscriptStatus, ...] = (
@@ -263,4 +273,197 @@ def get_journal_analytics(
         total_views=total_views,
         total_downloads=total_downloads,
         top_articles=ranked_items[:top_limit],
+    )
+
+
+def _compute_reviewer_stats_fields(
+    *,
+    user: User,
+    scoped_invitations: Sequence[ReviewInvitation],
+    all_invitations: Sequence[ReviewInvitation],
+    year_start: datetime,
+) -> dict[str, object]:
+    """Compute zero-division-safe reviewer engagement, workload, and turnaround metrics."""
+    total_invited = len(scoped_invitations)
+    accepted_count = 0
+    declined_count = 0
+    completed_count = 0
+    tracked_count = 0
+    response_deltas: list[float] = []
+    turnaround_deltas: list[float] = []
+
+    for inv in scoped_invitations:
+        if inv.responded_at is not None and inv.created_at is not None:
+            delta_days = (
+                _ensure_utc(inv.responded_at) - _ensure_utc(inv.created_at)
+            ).total_seconds() / 86400.0
+            response_deltas.append(max(0.0, delta_days))
+
+        if inv.status == ReviewInvitationStatus.COMPLETED.value:
+            accepted_count += 1
+            completed_count += 1
+            tracked_count += 1
+            if inv.review is not None and inv.review.submitted_at is not None:
+                start_ts = inv.responded_at or inv.created_at
+                if start_ts is not None:
+                    turnaround_days = (
+                        _ensure_utc(inv.review.submitted_at) - _ensure_utc(start_ts)
+                    ).total_seconds() / 86400.0
+                    turnaround_deltas.append(max(0.0, turnaround_days))
+        elif inv.status == ReviewInvitationStatus.ACCEPTED.value:
+            accepted_count += 1
+            tracked_count += 1
+        elif inv.status == ReviewInvitationStatus.DECLINED.value:
+            declined_count += 1
+            tracked_count += 1
+        elif inv.status == ReviewInvitationStatus.EXPIRED.value:
+            tracked_count += 1
+
+    active_load = 0
+    annual_load = 0
+    for inv in all_invitations:
+        if inv.status in {
+            ReviewInvitationStatus.PENDING.value,
+            ReviewInvitationStatus.ACCEPTED.value,
+        }:
+            active_load += 1
+        if (
+            inv.status
+            in {
+                ReviewInvitationStatus.PENDING.value,
+                ReviewInvitationStatus.ACCEPTED.value,
+                ReviewInvitationStatus.COMPLETED.value,
+            }
+            and inv.created_at is not None
+            and _ensure_utc(inv.created_at) >= year_start
+        ):
+            annual_load += 1
+
+    completion_rate = (
+        round(completed_count / tracked_count, 4) if tracked_count > 0 else None
+    )
+    avg_response_days = (
+        round(sum(response_deltas) / len(response_deltas), 2)
+        if response_deltas
+        else None
+    )
+    avg_review_turnaround_days = (
+        round(sum(turnaround_deltas) / len(turnaround_deltas), 2)
+        if turnaround_deltas
+        else None
+    )
+
+    return {
+        "user_id": user.id,
+        "total_invited": total_invited,
+        "accepted_count": accepted_count,
+        "declined_count": declined_count,
+        "completed_count": completed_count,
+        "active_load": active_load,
+        "max_active_reviews": user.max_active_reviews,
+        "annual_load": annual_load,
+        "annual_review_quota": user.annual_review_quota,
+        "completion_rate": completion_rate,
+        "avg_response_days": avg_response_days,
+        "avg_review_turnaround_days": avg_review_turnaround_days,
+    }
+
+
+def get_my_reviewer_stats(
+    db: Session,
+    *,
+    current_user: User,
+) -> ReviewerStatsResponse:
+    """Return the authenticated user's review engagement metrics across all journals."""
+    year_start = datetime(datetime.now(UTC).year, 1, 1, tzinfo=UTC)
+    invitations = list(
+        db.scalars(
+            select(ReviewInvitation)
+            .options(selectinload(ReviewInvitation.review))
+            .where(ReviewInvitation.reviewer_id == current_user.id)
+        ).all()
+    )
+    fields = _compute_reviewer_stats_fields(
+        user=current_user,
+        scoped_invitations=invitations,
+        all_invitations=invitations,
+        year_start=year_start,
+    )
+    return ReviewerStatsResponse(**fields)
+
+
+def get_journal_reviewer_stats(
+    db: Session,
+    *,
+    journal_id: int,
+) -> JournalReviewerStatsResponse:
+    """Return per-reviewer workload and reliability statistics for active reviewers in a journal."""
+    journal = journal_service.get_journal_or_404(db, journal_id)
+    year_start = datetime(datetime.now(UTC).year, 1, 1, tzinfo=UTC)
+
+    reviewers = list(
+        db.scalars(
+            select(User)
+            .join(JournalMembership, JournalMembership.user_id == User.id)
+            .where(
+                JournalMembership.journal_id == journal.id,
+                JournalMembership.role == JournalRole.REVIEWER.value,
+                User.is_active.is_(True),
+            )
+            .order_by(User.id.asc())
+        ).all()
+    )
+
+    if not reviewers:
+        return JournalReviewerStatsResponse(
+            journal_id=journal.id,
+            journal_slug=journal.slug,
+            journal_title=journal.title,
+            total_reviewers=0,
+            reviewers=[],
+        )
+
+    reviewer_ids = [r.id for r in reviewers]
+    all_invitations = list(
+        db.scalars(
+            select(ReviewInvitation)
+            .options(
+                selectinload(ReviewInvitation.review),
+                selectinload(ReviewInvitation.manuscript),
+            )
+            .where(ReviewInvitation.reviewer_id.in_(reviewer_ids))
+        ).all()
+    )
+
+    all_by_user: dict[int, list[ReviewInvitation]] = defaultdict(list)
+    journal_by_user: dict[int, list[ReviewInvitation]] = defaultdict(list)
+    for inv in all_invitations:
+        all_by_user[inv.reviewer_id].append(inv)
+        if inv.manuscript is not None and inv.manuscript.journal_id == journal.id:
+            journal_by_user[inv.reviewer_id].append(inv)
+
+    items: list[JournalReviewerStatsItem] = []
+    for reviewer in reviewers:
+        fields = _compute_reviewer_stats_fields(
+            user=reviewer,
+            scoped_invitations=journal_by_user.get(reviewer.id, []),
+            all_invitations=all_by_user.get(reviewer.id, []),
+            year_start=year_start,
+        )
+        items.append(
+            JournalReviewerStatsItem(
+                **fields,
+                full_name=reviewer.full_name,
+                email=reviewer.email,
+                affiliation=reviewer.affiliation,
+                is_available=reviewer.is_available,
+            )
+        )
+
+    return JournalReviewerStatsResponse(
+        journal_id=journal.id,
+        journal_slug=journal.slug,
+        journal_title=journal.title,
+        total_reviewers=len(items),
+        reviewers=items,
     )

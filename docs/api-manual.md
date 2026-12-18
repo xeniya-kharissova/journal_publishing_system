@@ -113,11 +113,11 @@ Collection endpoints accept `page` (1-based, default `1`) and `page_size` (`1..1
 | `GET /journals`, `GET /journals/{id}`, `POST /journals/recommend` | Yes | Yes | Yes | Yes | Yes | Yes |
 | `POST /auth/logout`, `POST /auth/password-reset/request`, `POST /auth/password-reset/confirm`, `POST /auth/email-verification/confirm` | Yes | Yes | Yes | Yes | Yes | Yes |
 | `POST /auth/email-verification/resend` | No | Yes (own) | Yes (own) | Yes (own) | Yes (own) | Yes (own) |
-| `GET /users/me`, `PATCH /users/me`, `GET /users/me/journal-roles` | No | Yes (own) | Yes (own) | Yes (own) | Yes (own) | Yes (own) |
+| `GET /users/me`, `PATCH /users/me`, `GET /users/me/journal-roles`, `GET /users/me/reviewer-stats` | No | Yes (own) | Yes (own) | Yes (own) | Yes (own) | Yes (own) |
 | `GET /users/search?q=...` | No | No | No | No | Yes (active journal) | Yes |
 | `POST/PATCH /journals`, `GET /admin/journals`, `GET/PATCH /admin/users` | No | No | No | No | No | Yes |
 | `GET/PATCH /journals/{id}/workflow-config` | No | No | No | No | Yes | Yes |
-| `GET /journals/{id}/members` | No | No | No | Yes (same journal) | Yes | Yes |
+| `GET /journals/{id}/members`, `GET /journals/{id}/reviewer-stats` | No | No | No | Yes (same journal) | Yes | Yes |
 | `POST/DELETE /journals/{id}/members` | No | No | No | No | Yes | Yes |
 | `GET /journals/{id}/manuscripts` | No | No | No | Yes (assigned only) | Yes | Yes |
 | `POST /manuscripts/extract-metadata`, `GET /orcid/{orcid}` | No | Yes (any auth user) | Yes (any auth user) | Yes (any auth user) | Yes (any auth user) | Yes |
@@ -228,14 +228,18 @@ Collection endpoints accept `page` (1-based, default `1`) and `page_size` (`1..1
   - `GET /api/v1/manuscripts/{manuscript_id}/recommended-editors?include_conflicted=false` (non-COI journal Chief Editor or System Admin; `403 chief_editor_required` otherwise) ranks active journal `handling_editor` candidates using TF-IDF similarity (`expertise_keywords` + past handled/authored manuscripts), active load (`active_load / max_active_load`), annual quota remaining (`quota_remaining`), `is_available`, historical reliability (`avg_response_days`, `completion_rate`), and COI flags.
   - `GET /api/v1/manuscripts/{manuscript_id}/recommended-reviewers?include_conflicted=false` (assigned Handling Editor, non-COI Chief Editor, or System Admin; `403 editorial_permission_required` otherwise) ranks active journal `reviewer` candidates using the same transparent breakdown (`topic_similarity_score`, `workload_score`, `quota_remaining`, `final_score`, `matched_keywords`, `explanation`, `avg_response_days`, `completion_rate`, `coi_flags`, `disqualification_reasons`).
   - Conflicted, unavailable, or capacity/quota-exhausted candidates are excluded by default (`include_conflicted=false`) and surfaced with `is_eligible=false` plus explicit `coi_flags` and `disqualification_reasons` when `include_conflicted=true`.
-- **Automated Technical Check & Double-Anonymous Leak Check (`GET /api/v1/manuscripts/{manuscript_id}/technical-checks`):**
-  - Automatically runs on `POST /api/v1/manuscripts/{id}/submit` and `POST /api/v1/manuscripts/{id}/resubmit` (strictly non-blocking on submit), persisting a `TechnicalCheckReport` (`status: passed | failed`, structured per-rule `checks`) covering:
-    1. `minimum_word_count`: latest PDF extractable text `>= 100` words.
-    2. `scholarly_structure`: recognizable `Abstract`, `Introduction`/body, and `References`/`Bibliography` sections.
-    3. `metadata_completeness`: non-empty `title`, `abstract`, and `>= 1` keyword.
-    4. `corresponding_author`: at least one co-author marked `is_corresponding=true`.
-    5. `orcid_validity`: every supplied co-author ORCID passes ISO 7064 Mod 11-2 validation.
-    6. `double_anonymous_leak_check` (active when `anonymity_mode == "double_anonymous"`): checks PDF `/Author` and `/Creator` properties for author names/emails, checks exact author/co-author emails anywhere in `extracted_text`, and checks full names (`First Last`) or word-boundary surnames strictly within the leading header zone (first `1500` characters, truncated before `References`) to avoid false positives on citations or body terms.
+- **Automated Technical Check, Double-Anonymous Leak Check & Research Integrity Signals (`GET /api/v1/manuscripts/{manuscript_id}/technical-checks`):**
+  - Automatically runs on `POST /api/v1/manuscripts/{id}/submit` and `POST /api/v1/manuscripts/{id}/resubmit` (strictly non-blocking on submit), persisting a `TechnicalCheckReport` (`status: passed | failed`, structured per-rule `checks` with `severity: error | warning | info`). Only `error`-severity rules fail overall `status` and gate `require_technical_check_pass`; `info` and `warning` rules are non-blocking advisory / human-in-the-loop editorial signals:
+    1. `minimum_word_count` (`error`): latest PDF extractable text `>= 100` words.
+    2. `scholarly_structure` (`error`): recognizable `Abstract`, `Introduction`/body, and `References`/`Bibliography` sections.
+    3. `metadata_completeness` (`error`): non-empty `title`, `abstract`, and `>= 1` keyword.
+    4. `corresponding_author` (`error`): at least one co-author marked `is_corresponding=true`.
+    5. `orcid_validity` (`error`): every supplied co-author ORCID passes ISO 7064 Mod 11-2 validation.
+    6. `double_anonymous_leak_check` (`error`, active when `anonymity_mode == "double_anonymous"`): checks PDF `/Author` and `/Creator` properties for author names/emails, checks exact author/co-author emails anywhere in `extracted_text`, and checks full names (`First Last`) or word-boundary surnames strictly within the leading header zone (first `1500` characters, truncated before `References`) to avoid false positives on citations or body terms.
+    7. `methodology_and_reproducibility` (`info`, always `passed=true`, 14d): advisory scan for explicit `Methods` / `Methodology` / `Materials and Methods` headings, `Data Availability` / `Code Availability` statements, and recognized open-research repository links (`github`, `zenodo`, `osf`, `figshare`, `dryad`), never failing clean manuscripts that omit optional statements.
+    8. `statistical_sanity` (`info` when clean, `warning` + `passed=false` when flagged, 14d): scans extracted text for mathematically impossible p-values (`p > 1.0` or `p < 0`, e.g., `p = 1.45`, `p = -0.02`) and records flagged values for human editor/reviewer inspection while leaving valid p-values (`p = 0.03`, `p < 0.001`), page citations (`p. 145`), and integer math variables clean.
+    9. `text_integrity_anomalies` (`info` when clean, `warning` + `passed=false` when flagged, 14d): detects known scholarly "tortured phrases" (e.g., `"counterfeit consciousness"`, `"bosom peril"`, `"flag to clamor ratio"`, `"colossal information"`, `"profound neural"`, `"arbitrary woodland"`) and severely repetitive / low-entropy fabricated text blocks for human-in-the-loop review without false positives on normal academic prose.
+    10. `prior_rejected_resubmission` (`info` when clean, `warning` + `passed=false` when flagged, 14e): compares the submitted manuscript against previously `rejected` manuscripts strictly within the **same journal** (`>= 30.0%` similarity) and surfaces a non-blocking warning referencing `prior_rejected_manuscript_id` without ever querying or leaking cross-journal unpublished manuscripts.
   - Visible to the submitting author, assigned Handling Editor, non-COI Chief Editor, and System Admin (`403 technical_checks_access_forbidden` to others).
   - **Pre-Review Quality Gate (`require_technical_check_pass`):** Configurable via `GET/PATCH /api/v1/journals/{journal_id}/workflow-config` (default `false`). When enabled (`true`), `POST /api/v1/manuscripts/{id}/advance-to-review` blocks with `409 Conflict` (`code: "technical_check_failed"`) unless the latest version's technical check passed or a non-COI Chief Editor / System Admin supplies an audited `override_reason` (`403 quality_gate_override_forbidden` for Handling Editors).
 
@@ -323,6 +327,9 @@ Collection endpoints accept `page` (1-based, default `1`) and `page_size` (`1..1
 - **Chief Editor Journal Analytics Dashboard (`GET /api/v1/journals/{journal_id}/analytics?top_limit=10`):**
   - Restricted strictly to the journal's `chief_editor` or `System Admin` (`403 journal_role_required` for authors, reviewers, handling editors, and Chief Editors of other journals; `404` for nonexistent journals).
   - Returns `total_submissions` (excluding unpublished `draft` manuscripts), `submissions_by_status` across all 9 non-draft workflow statuses, `decided_count` / `accepted_count` / `rejected_count`, zero-division-safe `acceptance_rate` and `rejection_rate` in `[0.0, 1.0]`, `avg_days_to_first_decision` (measuring submission to earliest editorial decision or desk rejection) and `avg_days_to_publication` (`null` when no decided/published submissions exist), journal-wide `total_views` and `total_downloads`, and `top_articles` ranked by total engagement (`view_count + download_count`, bounded by `top_limit` `1..50`).
+- **Reviewer Statistics Endpoints (14e):**
+  - `GET /api/v1/users/me/reviewer-stats` (authenticated): returns the caller's cross-journal review engagement metrics (`user_id`, `total_invited`, `accepted_count`, `declined_count`, `completed_count`, `active_load`, `max_active_reviews`, `annual_load`, `annual_review_quota`, `completion_rate`, `avg_response_days`, and `avg_review_turnaround_days`), handling zero-invitation history cleanly (`0` counts, `null` rates/averages, no division-by-zero errors).
+  - `GET /api/v1/journals/{journal_id}/reviewer-stats` (journal `chief_editor`, `handling_editor`, or `System Admin`; `403 journal_role_required` for authors, reviewers, or editors of other journals): returns `{journal_id, journal_slug, journal_title, total_reviewers, reviewers}` with per-reviewer workload and reliability statistics for active reviewers in that journal (invitation counts/rates scoped strictly to the journal; `active_load`/`annual_load` reflecting platform-wide reviewer capacity).
 
 ### Optional APC Fee Invoicing, Simulated Payments & Waiver Workflow (14)
 
