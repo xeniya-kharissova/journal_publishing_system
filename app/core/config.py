@@ -28,6 +28,14 @@ class Settings(BaseSettings):
     access_token_expire_minutes: int = 30
     refresh_token_expire_days: int = 7
     password_reset_token_expire_minutes: int = 30
+    email_verification_token_expire_hours: int = 24
+    require_email_verification: bool = False
+
+    rate_limit_enabled: bool = True
+    rate_limit_window_seconds: int = 60
+    rate_limit_login_max_requests: int = 10
+    rate_limit_password_reset_max_requests: int = 5
+    rate_limit_email_verification_resend_max_requests: int = 5
 
     cors_origins: str = (
         "http://localhost:3000,"

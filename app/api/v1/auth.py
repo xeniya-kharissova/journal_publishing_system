@@ -1,14 +1,20 @@
 """Authentication endpoints: register, login, token refresh, and password reset."""
 
-from fastapi import APIRouter, Depends, status
+from fastapi import APIRouter, Depends, Response, status
 from sqlalchemy.orm import Session
 
 from app.adapters.email import EmailAdapter
-from app.api.deps import get_email_adapter
+from app.api.deps import get_current_user, get_email_adapter
 from app.core.config import Settings, get_settings
 from app.core.database import get_db
+from app.core.rate_limit import rate_limit_dependency
+from app.models.user import User
 from app.schemas.auth import (
+    EmailVerificationConfirmRequest,
+    EmailVerificationConfirmResponse,
+    EmailVerificationResendResponse,
     LoginRequest,
+    LogoutRequest,
     PasswordResetConfirmRequest,
     PasswordResetConfirmResponse,
     PasswordResetRequest,
@@ -22,6 +28,16 @@ from app.services import auth_service
 
 router = APIRouter(prefix="/auth", tags=["Authentication"])
 
+_login_rate_limit = rate_limit_dependency("auth_login", "rate_limit_login_max_requests")
+_password_reset_rate_limit = rate_limit_dependency(
+    "auth_password_reset_request",
+    "rate_limit_password_reset_max_requests",
+)
+_email_verification_resend_rate_limit = rate_limit_dependency(
+    "auth_email_verification_resend",
+    "rate_limit_email_verification_resend_max_requests",
+)
+
 
 @router.post(
     "/register",
@@ -32,9 +48,16 @@ router = APIRouter(prefix="/auth", tags=["Authentication"])
 def register(
     payload: RegisterRequest,
     db: Session = Depends(get_db),
+    settings: Settings = Depends(get_settings),
+    email_adapter: EmailAdapter = Depends(get_email_adapter),
 ) -> UserProfileResponse:
     """Create a new platform user with a unique email and securely hashed password."""
-    user = auth_service.register_user(db, payload)
+    user = auth_service.register_user(
+        db,
+        payload,
+        settings=settings,
+        email_adapter=email_adapter,
+    )
     return UserProfileResponse.model_validate(user)
 
 
@@ -43,6 +66,7 @@ def register(
     response_model=TokenResponse,
     status_code=status.HTTP_200_OK,
     summary="Log in with email and password",
+    dependencies=[Depends(_login_rate_limit)],
 )
 def login(
     payload: LoginRequest,
@@ -69,10 +93,26 @@ def refresh(
 
 
 @router.post(
+    "/logout",
+    status_code=status.HTTP_204_NO_CONTENT,
+    summary="Revoke a refresh token (logout)",
+)
+def logout(
+    payload: LogoutRequest,
+    db: Session = Depends(get_db),
+    settings: Settings = Depends(get_settings),
+) -> Response:
+    """Idempotently revoke the supplied refresh token so it can no longer be refreshed."""
+    auth_service.logout_user(db, payload, settings)
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
+@router.post(
     "/password-reset/request",
     response_model=PasswordResetRequestResponse,
     status_code=status.HTTP_202_ACCEPTED,
     summary="Request an email password reset",
+    dependencies=[Depends(_password_reset_rate_limit)],
 )
 def request_password_reset(
     payload: PasswordResetRequest,
@@ -96,3 +136,39 @@ def confirm_password_reset(
 ) -> PasswordResetConfirmResponse:
     """Validate a single-use reset token, update the password, and invalidate other open tokens."""
     return auth_service.confirm_password_reset(db, payload)
+
+
+@router.post(
+    "/email-verification/confirm",
+    response_model=EmailVerificationConfirmResponse,
+    status_code=status.HTTP_200_OK,
+    summary="Confirm an account's email address using a single-use token",
+)
+def confirm_email_verification(
+    payload: EmailVerificationConfirmRequest,
+    db: Session = Depends(get_db),
+) -> EmailVerificationConfirmResponse:
+    """Validate a single-use verification token, mark the user's email verified, and invalidate other open tokens."""
+    return auth_service.confirm_email_verification(db, payload)
+
+
+@router.post(
+    "/email-verification/resend",
+    response_model=EmailVerificationResendResponse,
+    status_code=status.HTTP_202_ACCEPTED,
+    summary="Resend an email verification token for the authenticated user",
+    dependencies=[Depends(_email_verification_resend_rate_limit)],
+)
+def resend_email_verification(
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+    settings: Settings = Depends(get_settings),
+    email_adapter: EmailAdapter = Depends(get_email_adapter),
+) -> EmailVerificationResendResponse:
+    """Invalidate open tokens and dispatch a fresh verification email (idempotent no-op if already verified)."""
+    return auth_service.resend_email_verification(
+        db,
+        current_user=current_user,
+        settings=settings,
+        email_adapter=email_adapter,
+    )

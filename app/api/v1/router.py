@@ -7,6 +7,7 @@ from app.api.v1 import (
     admin_email_logs,
     admin_journals,
     admin_users,
+    apc,
     auth,
     decisions,
     editor_invitations,
@@ -40,5 +41,6 @@ api_router.include_router(reference_validation.router)
 api_router.include_router(editor_invitations.router)
 api_router.include_router(reviews.router)
 api_router.include_router(decisions.router)
+api_router.include_router(apc.router)
 api_router.include_router(notifications.router)
 api_router.include_router(orcid.router)

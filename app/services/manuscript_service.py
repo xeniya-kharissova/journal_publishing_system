@@ -7,7 +7,7 @@ from uuid import uuid4
 
 from fastapi import UploadFile
 from pypdf import PdfReader
-from sqlalchemy import func, select
+from sqlalchemy import exists, func, or_, select
 from sqlalchemy.orm import Session, selectinload
 
 from app.adapters.metadata_extractor import (
@@ -199,6 +199,19 @@ def get_manuscript_or_404(db: Session, manuscript_id: int) -> Manuscript:
     return manuscript
 
 
+def is_registered_coauthor(*, manuscript: Manuscript, user: User) -> bool:
+    """Return True if user is explicitly linked via user_id as a registered co-author."""
+    return any(co_author.user_id == user.id for co_author in manuscript.co_authors)
+
+
+def is_registered_manuscript_author(*, manuscript: Manuscript, user: User) -> bool:
+    """Return True if user is the submitting author or a registered co-author (by user_id)."""
+    return manuscript.submitter_id == user.id or is_registered_coauthor(
+        manuscript=manuscript,
+        user=user,
+    )
+
+
 def is_manuscript_author_or_coauthor(*, manuscript: Manuscript, user: User) -> bool:
     """Return True if user is the submitting author or a co-author (by user_id or email)."""
     if manuscript.submitter_id == user.id:
@@ -291,7 +304,7 @@ def _get_reviewer_max_allowed_version(
     """
     if has_editorial_access(db, manuscript=manuscript, user=user):
         return None
-    if manuscript.submitter_id == user.id:
+    if is_registered_manuscript_author(manuscript=manuscript, user=user):
         return None
 
     max_invited_round = db.scalar(
@@ -338,7 +351,7 @@ def should_mask_author_identity(db: Session, *, manuscript: Manuscript, user: Us
         return False
     if has_pending_editor_invitation(db, manuscript=manuscript, user=user):
         return False
-    if manuscript.submitter_id == user.id:
+    if is_registered_manuscript_author(manuscript=manuscript, user=user):
         return False
     config = journal_service.get_workflow_config(db, manuscript.journal_id)
     return config.anonymity_mode == AnonymityMode.DOUBLE_ANONYMOUS.value
@@ -348,7 +361,7 @@ def can_access_manuscript(db: Session, *, manuscript: Manuscript, user: User) ->
     """Return True if user is authorized to inspect or download the manuscript."""
     if has_editorial_access(db, manuscript=manuscript, user=user):
         return True
-    if manuscript.submitter_id == user.id:
+    if is_registered_manuscript_author(manuscript=manuscript, user=user):
         return True
     return is_accepted_reviewer(db, manuscript_id=manuscript.id, user_id=user.id)
 
@@ -504,8 +517,16 @@ def list_my_manuscripts_paginated(
     journal_id: int | None = None,
     status_filter: ManuscriptStatus | None = None,
 ) -> tuple[list[Manuscript], int]:
-    """Return paginated submissions owned by the authenticated author."""
-    query = select(Manuscript).where(Manuscript.submitter_id == current_user.id)
+    """Return paginated submissions owned or co-authored (by user_id) by the authenticated user."""
+    coauthor_exists = exists(
+        select(ManuscriptAuthor.id).where(
+            ManuscriptAuthor.manuscript_id == Manuscript.id,
+            ManuscriptAuthor.user_id == current_user.id,
+        )
+    )
+    query = select(Manuscript).where(
+        or_(Manuscript.submitter_id == current_user.id, coauthor_exists)
+    )
     if journal_id is not None:
         query = query.where(Manuscript.journal_id == journal_id)
     if status_filter is not None:

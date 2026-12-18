@@ -89,7 +89,7 @@ def test_register_exact_min_and_max_boundaries_succeed(client: TestClient) -> No
         "/api/v1/auth/register",
         json={
             "email": "min.bound@university.edu",
-            "password": "a" * 8,
+            "password": "Aa1" + "a" * 5,
             "full_name": "A",
         },
     )
@@ -100,7 +100,7 @@ def test_register_exact_min_and_max_boundaries_succeed(client: TestClient) -> No
         "/api/v1/auth/register",
         json={
             "email": "max.bound@university.edu",
-            "password": "b" * 128,
+            "password": "Bb1" + "b" * 125,
             "full_name": "N" * 255,
             "affiliation": "D" * 255,
         },

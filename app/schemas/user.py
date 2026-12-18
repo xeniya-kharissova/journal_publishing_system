@@ -27,6 +27,7 @@ class UserProfileResponse(BaseModel):
     is_available: bool
     is_system_admin: bool
     is_active: bool
+    is_email_verified: bool
     created_at: datetime
     updated_at: datetime
 

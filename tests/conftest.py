@@ -35,6 +35,7 @@ def test_settings(tmp_path_factory: pytest.TempPathFactory) -> Settings:
         refresh_token_expire_days=7,
         cors_origins="http://localhost:3000,http://localhost:5173",
         automation_sweep_interval_seconds=0,
+        rate_limit_enabled=False,
     )
 
 

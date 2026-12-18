@@ -1,6 +1,8 @@
 """Authentication request and response schemas."""
 
-from pydantic import BaseModel, EmailStr, Field
+from pydantic import BaseModel, EmailStr, Field, field_validator, model_validator
+
+from app.core.security import validate_password_strength
 
 
 class RegisterRequest(BaseModel):
@@ -10,6 +12,11 @@ class RegisterRequest(BaseModel):
     password: str = Field(..., min_length=8, max_length=128)
     full_name: str = Field(..., min_length=1, max_length=255)
     affiliation: str | None = Field(default=None, max_length=255)
+
+    @model_validator(mode="after")
+    def _validate_password_policy(self) -> "RegisterRequest":
+        validate_password_strength(self.password, email=str(self.email))
+        return self
 
 
 class LoginRequest(BaseModel):
@@ -21,6 +28,12 @@ class LoginRequest(BaseModel):
 
 class RefreshRequest(BaseModel):
     """Payload for refreshing an expired access token."""
+
+    refresh_token: str = Field(..., min_length=1)
+
+
+class LogoutRequest(BaseModel):
+    """Payload for revoking a refresh token on logout."""
 
     refresh_token: str = Field(..., min_length=1)
 
@@ -52,8 +65,31 @@ class PasswordResetConfirmRequest(BaseModel):
     token: str = Field(..., min_length=1, max_length=256)
     new_password: str = Field(..., min_length=8, max_length=128)
 
+    @field_validator("new_password")
+    @classmethod
+    def _validate_new_password(cls, value: str) -> str:
+        return validate_password_strength(value)
+
 
 class PasswordResetConfirmResponse(BaseModel):
     """Confirmation returned after successfully updating a user's password."""
+
+    message: str
+
+
+class EmailVerificationConfirmRequest(BaseModel):
+    """Payload for confirming an account's email address with a single-use token."""
+
+    token: str = Field(..., min_length=1, max_length=256)
+
+
+class EmailVerificationConfirmResponse(BaseModel):
+    """Confirmation returned after verifying an account's email address."""
+
+    message: str
+
+
+class EmailVerificationResendResponse(BaseModel):
+    """Acknowledgement returned after requesting a verification email resend."""
 
     message: str

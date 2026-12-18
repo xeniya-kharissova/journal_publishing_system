@@ -17,6 +17,7 @@ from app.models.review import Review
 from app.models.user import User
 from app.schemas.decision import EditorialDecisionCreateRequest
 from app.services import (
+    apc_service,
     journal_service,
     manuscript_service,
     notification_service,
@@ -221,6 +222,14 @@ def issue_editorial_decision(
         review_round=manuscript.current_review_round,
     )
     db.add(decision_record)
+    if payload.decision == EditorialDecisionType.ACCEPT:
+        journal = journal_service.get_journal_or_404(db, manuscript.journal_id)
+        apc_service.ensure_invoice_for_accepted_manuscript(
+            db,
+            manuscript=manuscript,
+            journal=journal,
+            commit=False,
+        )
     db.commit()
     db.refresh(decision_record)
     notification_service.notify_decision_issued(
@@ -238,10 +247,13 @@ def list_manuscript_decisions_for_user(
     manuscript_id: int,
     current_user: User,
 ) -> list[EditorialDecision]:
-    """List formal editorial decisions for a manuscript (submitting author, editors, System Admin)."""
+    """List formal editorial decisions for a manuscript (authors, editors, System Admin)."""
     manuscript = manuscript_service.get_manuscript_or_404(db, manuscript_id)
     if (
-        manuscript.submitter_id != current_user.id
+        not manuscript_service.is_registered_manuscript_author(
+            manuscript=manuscript,
+            user=current_user,
+        )
         and not manuscript_service.has_editorial_access(
             db,
             manuscript=manuscript,

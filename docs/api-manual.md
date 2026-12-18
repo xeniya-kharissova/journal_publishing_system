@@ -10,6 +10,7 @@ A practical reference for **Frontend**, **QA**, and **Backend** teammates integr
 | --- | --- |
 | API v1 Base URL | `http://127.0.0.1:8000/api/v1` |
 | Health Check | `GET http://127.0.0.1:8000/health` |
+| Readiness Probe | `GET http://127.0.0.1:8000/ready` |
 | Swagger UI | `http://127.0.0.1:8000/docs` |
 | OpenAPI Schema (JSON) | `http://127.0.0.1:8000/openapi.json` |
 
@@ -19,15 +20,19 @@ All API routes are strictly additive under `/api/v1/...`. CORS is pre-configured
 
 ## 2. Authentication (JWT Bearer Flow)
 
-1. **Register** (`POST /api/v1/auth/register`): creates an active user account (returns `201 Created` with user profile).
-2. **Login** (`POST /api/v1/auth/login`): exchange `email` + `password` for an `access_token` (default 30 min) and `refresh_token` (default 7 days).
+1. **Register** (`POST /api/v1/auth/register`): creates an active user account with `is_email_verified=false` (returns `201 Created` with user profile), generates a single-use SHA-256 hashed verification token (default 24h expiry via `EMAIL_VERIFICATION_TOKEN_EXPIRE_HOURS`), and dispatches verification instructions via `EmailAdapter` (without failing registration if SMTP is unconfigured). Enforces the password strength policy (`8..128` chars, at least one uppercase letter, lowercase letter, and digit; rejects repeated single-character strings, common weak passwords, and passwords matching the user's email address with `422 validation_error`).
+2. **Login** (`POST /api/v1/auth/login`): exchange `email` + `password` for an `access_token` (default 30 min) and `refresh_token` (default 7 days). Does not apply the password strength validator so legacy accounts are never locked out. When `REQUIRE_EMAIL_VERIFICATION=true` (default `false`), unverified non-admin accounts are rejected with `403 Forbidden` (`code="email_not_verified"`).
 3. **Authenticate requests**: send the access token in the `Authorization` header:
    ```http
    Authorization: Bearer <access_token>
    ```
-4. **Refresh** (`POST /api/v1/auth/refresh`): exchange `{ "refresh_token": "<refresh_token>" }` for a fresh token pair when the access token expires. Access tokens cannot be used on `/refresh`, and deactivated accounts are rejected with `403 Forbidden`.
-5. **Password Reset Request** (`POST /api/v1/auth/password-reset/request`): accepts `{ "email": "<email>" }` and always returns a uniform `202 Accepted` response (`{ "message": "..." }`) to prevent user email enumeration. For active matching accounts, generates a cryptographically random single-use token (stored exclusively as a SHA-256 hash in `password_reset_tokens` with a short expiry, default 30 minutes via `PASSWORD_RESET_TOKEN_EXPIRE_MINUTES`) and dispatches reset instructions through `EmailAdapter`.
-6. **Password Reset Confirmation** (`POST /api/v1/auth/password-reset/confirm`): accepts `{ "token": "<raw_token>", "new_password": "<min 8 chars>" }`, validates token existence, expiry, and unused state (`400 Bad Request` otherwise; `403 Forbidden` if the account has been deactivated), hashes `new_password` with Argon2, marks the token used (`used_at`), and atomically invalidates any other open reset tokens for that user (returns `200 OK`).
+4. **Refresh** (`POST /api/v1/auth/refresh`): exchange `{ "refresh_token": "<refresh_token>" }` for a fresh token pair when the access token expires. Access tokens cannot be used on `/refresh`, deactivated accounts are rejected with `403 Forbidden`, and refresh tokens whose `jti` has been revoked via `/logout` are rejected with `401 Unauthorized` (`code="token_revoked"`). Legacy refresh tokens lacking a `jti` claim remain backwards-compatible.
+5. **Logout / Refresh Token Revocation** (`POST /api/v1/auth/logout`): accepts `{ "refresh_token": "<refresh_token>" }`, validates the refresh token, idempotently persists its `jti` into `revoked_tokens`, and returns `204 No Content`. Subsequent calls to `/auth/refresh` with that token fail with `401 token_revoked`.
+6. **Email Verification Confirm** (`POST /api/v1/auth/email-verification/confirm`): accepts `{ "token": "<raw_token>" }`, validates token existence, expiry, and unused state (`400 Bad Request` otherwise; `403 Forbidden` if deactivated), sets `user.is_email_verified = true`, marks `used_at`, and atomically invalidates any other open verification tokens for that user (returns `200 OK`).
+7. **Email Verification Resend** (`POST /api/v1/auth/email-verification/resend`, authenticated): returns `202 Accepted`; if the authenticated user is not yet verified, invalidates prior open tokens and dispatches a fresh verification token via `EmailAdapter` (idempotent no-op returning `202` if already verified).
+8. **Password Reset Request** (`POST /api/v1/auth/password-reset/request`): accepts `{ "email": "<email>" }` and always returns a uniform `202 Accepted` response (`{ "message": "..." }`) to prevent user email enumeration. For active matching accounts, generates a cryptographically random single-use token (stored exclusively as a SHA-256 hash in `password_reset_tokens` with a short expiry, default 30 minutes via `PASSWORD_RESET_TOKEN_EXPIRE_MINUTES`) and dispatches reset instructions through `EmailAdapter`.
+9. **Password Reset Confirmation** (`POST /api/v1/auth/password-reset/confirm`): accepts `{ "token": "<raw_token>", "new_password": "<strong password>" }` (enforcing the shared password strength policy), validates token existence, expiry, and unused state (`400 Bad Request` otherwise; `403 Forbidden` if the account has been deactivated), hashes `new_password` with Argon2, marks `user.is_email_verified = true`, marks the token used (`used_at`), and atomically invalidates any other open reset and email verification tokens for that user (returns `200 OK`).
+10. **Auth Rate Limiting (`429 Too Many Requests`)**: `POST /api/v1/auth/login`, `POST /api/v1/auth/password-reset/request`, and `POST /api/v1/auth/email-verification/resend` are protected by a pure-Python in-memory sliding-window rate limiter (`RATE_LIMIT_ENABLED=true` by default; window and per-endpoint thresholds configurable via `RATE_LIMIT_WINDOW_SECONDS`, `RATE_LIMIT_LOGIN_MAX_REQUESTS`, `RATE_LIMIT_PASSWORD_RESET_MAX_REQUESTS`, and `RATE_LIMIT_EMAIL_VERIFICATION_RESEND_MAX_REQUESTS`). Exceeding the limit returns `429 Too Many Requests` with `code="rate_limit_exceeded"` and a `Retry-After` response header.
 
 ---
 
@@ -50,15 +55,17 @@ Every `4xx` and `5xx` response returns the same JSON envelope:
 
 | HTTP Status | Typical `code` | Meaning |
 | --- | --- | --- |
-| `400` | `bad_request`, `user_inactive`, `invalid_search_query`, `conflicting_queue_filters`, `invalid_reviewer`, `revised_version_required`, `manuscript_version_required`, `abstract_required_for_submission`, `invalid_email_template_event_type`, `invalid_password_reset_token`, `password_reset_token_already_used`, `password_reset_token_expired`, `issue_journal_mismatch`, `issue_required_for_publication` | Business precondition failed on input |
-| `401` | `unauthorized`, `invalid_credentials`, `invalid_token` | Missing, expired, or invalid JWT |
-| `403` | `forbidden`, `account_deactivated`, `journal_role_required`, `chief_editor_or_admin_required`, `chief_editor_required`, `quality_gate_override_forbidden`, `manuscript_access_forbidden`, `manuscript_version_access_forbidden`, `notification_access_forbidden`, `plagiarism_access_forbidden`, `technical_checks_access_forbidden`, `global_sweep_forbidden`, `sla_sweep_forbidden` | Authenticated user lacks required role, ownership, or round-scoped access (or is deactivated / recused due to Self-COI) |
+| `400` | `bad_request`, `user_inactive`, `invalid_search_query`, `conflicting_queue_filters`, `invalid_reviewer`, `revised_version_required`, `manuscript_version_required`, `abstract_required_for_submission`, `invalid_email_template_event_type`, `invalid_password_reset_token`, `password_reset_token_already_used`, `password_reset_token_expired`, `invalid_email_verification_token`, `email_verification_token_already_used`, `email_verification_token_expired`, `issue_journal_mismatch`, `issue_required_for_publication` | Business precondition failed on input |
+| `401` | `unauthorized`, `invalid_credentials`, `invalid_token`, `token_expired`, `token_revoked` | Missing, expired, revoked, or invalid JWT |
+| `403` | `forbidden`, `account_deactivated`, `email_not_verified`, `journal_role_required`, `chief_editor_or_admin_required`, `chief_editor_required`, `quality_gate_override_forbidden`, `manuscript_access_forbidden`, `manuscript_version_access_forbidden`, `notification_access_forbidden`, `plagiarism_access_forbidden`, `technical_checks_access_forbidden`, `global_sweep_forbidden`, `sla_sweep_forbidden` | Authenticated user lacks required role, ownership, email verification (when `REQUIRE_EMAIL_VERIFICATION=true`), or round-scoped access (or is deactivated / recused due to Self-COI) |
 | `404` | `not_found`, `manuscript_not_found`, `manuscript_version_not_found`, `journal_not_found`, `notification_not_found`, `plagiarism_report_not_found`, `volume_not_found`, `issue_not_found`, `article_not_found` | Resource does not exist |
 | `409` | `conflict`, `invalid_status_transition`, `editor_conflict_of_interest`, `reviewer_conflict_of_interest`, `duplicate_review_invitation`, `invitation_not_cancellable`, `quality_gate_not_met`, `technical_check_failed`, `duplicate_volume_number`, `duplicate_issue_number`, `issue_has_published_articles`, `manuscript_not_in_production`, `duplicate_doi` | State conflict, duplicate, COI, or quality gate failure |
 | `413` | `file_too_large` | Uploaded PDF exceeds `MAX_UPLOAD_SIZE_BYTES` (20 MB) |
 | `415` | `invalid_file_type` | Uploaded file is not `application/pdf` |
 | `422` | `validation_error`, `invalid_pdf_structure`, `unextractable_pdf_text`, `invalid_orcid` | Pydantic request schema validation failed, PDF Preflight Validation rejected a corrupted/image-only PDF, or an ORCID iD failed ISO 7064 checksum validation |
+| `429` | `rate_limit_exceeded` | Sliding-window rate limit exceeded on protected auth endpoints (includes `Retry-After` header) |
 | `500` | `internal_server_error` | Unhandled server error |
+| `503` | `service_unavailable` (or `GET /ready` `{"status": "not_ready", ...}`) | Critical dependency (database or storage directory) is degraded |
 
 ---
 
@@ -104,7 +111,8 @@ Collection endpoints accept `page` (1-based, default `1`) and `page_size` (`1..1
 | Endpoint Group | Public | Author (Owner) | Reviewer (Accepted) | Handling Editor (Assigned) | Chief Editor (Journal) | System Admin |
 | --- | :---: | :---: | :---: | :---: | :---: | :---: |
 | `GET /journals`, `GET /journals/{id}`, `POST /journals/recommend` | Yes | Yes | Yes | Yes | Yes | Yes |
-| `POST /auth/password-reset/request`, `POST /auth/password-reset/confirm` | Yes | Yes | Yes | Yes | Yes | Yes |
+| `POST /auth/logout`, `POST /auth/password-reset/request`, `POST /auth/password-reset/confirm`, `POST /auth/email-verification/confirm` | Yes | Yes | Yes | Yes | Yes | Yes |
+| `POST /auth/email-verification/resend` | No | Yes (own) | Yes (own) | Yes (own) | Yes (own) | Yes (own) |
 | `GET /users/me`, `PATCH /users/me`, `GET /users/me/journal-roles` | No | Yes (own) | Yes (own) | Yes (own) | Yes (own) | Yes (own) |
 | `GET /users/search?q=...` | No | No | No | No | Yes (active journal) | Yes |
 | `POST/PATCH /journals`, `GET /admin/journals`, `GET/PATCH /admin/users` | No | No | No | No | No | Yes |
@@ -113,16 +121,17 @@ Collection endpoints accept `page` (1-based, default `1`) and `page_size` (`1..1
 | `POST/DELETE /journals/{id}/members` | No | No | No | No | Yes | Yes |
 | `GET /journals/{id}/manuscripts` | No | No | No | Yes (assigned only) | Yes | Yes |
 | `POST /manuscripts/extract-metadata`, `GET /orcid/{orcid}` | No | Yes (any auth user) | Yes (any auth user) | Yes (any auth user) | Yes (any auth user) | Yes |
-| `POST /manuscripts`, `PATCH /manuscripts/{id}`, `POST /submit`, `POST /withdraw`, `POST /resubmit` | No | Yes | No | No | No | No |
-| `GET /manuscripts/{id}`, `GET /versions`, `GET /versions/{v}/download` | No | Yes | Yes (masked if DA) | Yes | Yes | Yes |
+| `GET /manuscripts`, `GET /manuscripts/me` | No | Yes (submitted & co-authored) | No | No | No | No |
+| `POST /manuscripts`, `PATCH /manuscripts/{id}`, `POST /submit`, `POST /withdraw`, `POST /resubmit` | No | Yes (submitter only; `403` for co-authors) | No | No | No | No |
+| `GET /manuscripts/{id}`, `GET /versions`, `GET /versions/{v}/download`, `GET /status-history` | No | Yes (submitter & registered co-authors) | Yes (masked if DA) | Yes | Yes | Yes |
 | `POST /manuscripts/{id}/assign-editor` | No | No | No | No | Yes | Yes |
 | `POST /desk-review`, `POST /desk-reject`, `POST /advance-to-review` | No | No | No | Yes | Yes | Yes |
 | `POST/GET /manuscripts/{id}/invitations` | No | No | No | Yes | Yes | Yes |
 | `POST /review-invitations/{id}/cancel` | No | No | No | Yes | Yes | Yes |
 | `GET /review-invitations`, `POST /accept`, `POST /decline`, `POST /review` | No | No | Invited reviewer only | No | No | No |
-| `GET /manuscripts/{id}/reviews` | No | Masked (decided rounds only) | Own review only | Full unmasked | Full unmasked | Full unmasked |
+| `GET /manuscripts/{id}/reviews` | No | Masked (decided rounds only; submitter & registered co-authors) | Own review only | Full unmasked | Full unmasked | Full unmasked |
 | `POST /manuscripts/{id}/decisions` | No | No | No | Yes (no override) | Yes (+ override) | Yes (+ override) |
-| `GET /manuscripts/{id}/decisions` | No | Yes | No | Yes | Yes | Yes |
+| `GET /manuscripts/{id}/decisions` | No | Yes (submitter & registered co-authors) | No | Yes | Yes | Yes |
 | `GET /notifications`, `POST /notifications/{id}/read`, `POST /notifications/read-all` | No | Yes (own) | Yes (own) | Yes (own) | Yes (own) | Yes (own) |
 | `GET /admin/email-logs` | No | No | No | No | No | Yes |
 | `GET/PUT /journals/{id}/email-templates` | No | No | No | No | Yes | Yes |
@@ -132,9 +141,14 @@ Collection endpoints accept `page` (1-based, default `1`) and `page_size` (`1..1
 | `GET /manuscripts/{id}/recommended-reviewers` | No | No | No | Yes (non-COI) | Yes (non-COI) | Yes |
 | `POST /admin/automation/run-sweep` | No | No | No | No | Yes (own `journal_id`) | Yes (global or `journal_id`) |
 | `GET /journals/{id}/workflow-delays` | No | No | No | Yes (assigned only) | Yes | Yes |
+| `GET /journals/{id}/analytics` | No | No | No | No | Yes | Yes |
 | `POST/PATCH /journals/{id}/volumes`, `POST /journals/{id}/volumes/{v}/issues`, `PATCH /journals/{id}/issues/{i}` | No | No | No | No | Yes | Yes |
 | `GET /journals/{id}/volumes`, `GET /journals/{id}/volumes/{v}/issues` | No | No | No | Yes (same journal) | Yes | Yes |
-| `POST/PATCH /manuscripts/{id}/production`, `POST /manuscripts/{id}/publish` | No | No | No | Yes (assigned, non-COI) | Yes (non-COI) | Yes |
+| `POST/PATCH /manuscripts/{id}/production`, `POST /manuscripts/{id}/publish` | No | No | No | Yes (assigned, non-COI; no APC override) | Yes (non-COI; + APC override) | Yes (+ APC override) |
+| `GET /manuscripts/{id}/apc-invoice`, `GET /apc-invoices/{id}`, `GET /apc-invoices/{id}/receipt` | No | Submitting author only | No | No | Yes (non-COI) | Yes |
+| `POST /apc-invoices/{id}/pay` | No | Submitting author only | No | No | Yes (non-COI) | Yes |
+| `POST /apc-invoices/{id}/waiver-request` | No | Submitting author only | No | No | No | No |
+| `POST /manuscripts/{id}/apc-invoice`, `GET /journals/{id}/apc-invoices`, `POST /apc-invoices/{id}/{waive,refund}` | No | No | No | No | Yes (non-COI) | Yes |
 | `GET /public/journals/{slug}/volumes`, `GET /public/journals/{slug}/issues/{id}`, `GET /public/articles`, `GET /public/articles/{id}`, `GET /public/articles/{id}/html`, `GET /public/articles/{id}/pdf` | Yes | Yes | Yes | Yes | Yes | Yes |
 
 ### Additional Integration Contracts (Sprint 2 P0)
@@ -150,6 +164,8 @@ Collection endpoints accept `page` (1-based, default `1`) and `page_size` (`1..1
 - **Assignment & Invitation COI Guards:** `POST /api/v1/manuscripts/{manuscript_id}/assign-editor` rejects assigning a manuscript's author or co-author with `409 Conflict` (`code: "editor_conflict_of_interest"`). `POST /api/v1/manuscripts/{manuscript_id}/invitations` additionally rejects inviting the calling editor (`reviewer_id == current_user.id`) or the manuscript's assigned Handling Editor (`reviewer_id == assigned_editor_id`) with `409 Conflict` (`code: "reviewer_conflict_of_interest"`).
 - **Cancel Review Invitation (`POST /api/v1/review-invitations/{invitation_id}/cancel`):** Available to users with editorial access to the manuscript (respecting Self-COI recusal). Permitted only when the invitation is `pending`, or `accepted` with no submitted review (`completed`, `declined`, `cancelled`, and `expired` return `409 Conflict`, `code: "invitation_not_cancellable"`). Transitions status to `cancelled`, preserves the audit record, immediately revokes manuscript/PDF access for that invitation, and allows re-inviting the reviewer in the same round.
 - **Production JWT Secret Guard:** Application startup fails fast with a configuration `ValueError` if `ENVIRONMENT=production` and `JWT_SECRET_KEY` is empty or still set to the default development key.
+- **Registered Co-Author Read-Only Access (14c):** Users linked on a manuscript via `ManuscriptAuthor.user_id == current_user.id` can view the manuscript in `GET /api/v1/manuscripts` and `GET /api/v1/manuscripts/me`, inspect `GET /api/v1/manuscripts/{id}`, list/download versions, view status history, view editorial decisions, and view anonymity-masked author-facing reviews (preserving `double_anonymous`/`single_anonymous` masking and `07b` Self-COI recusal). All mutating author actions (`PATCH`, version upload, `submit`, `resubmit`, `withdraw`) remain strictly restricted to `manuscript.submitter_id == current_user.id` (`403 Forbidden`).
+- **Production Readiness Probe (`GET /ready`, 14c):** Unauthenticated probe alongside `GET /health` executing a lightweight `SELECT 1` database check and verifying the configured storage directory exists and is accessible, returning `200 OK` (`{"status": "ready", "database": "ok", "storage": "ok"}`) when healthy or `503 Service Unavailable` with diagnostic `details` when degraded.
 
 ### Notifications, Pluggable Email Adapter & Per-Journal Templates (08)
 
@@ -271,9 +287,9 @@ Collection endpoints accept `page` (1-based, default `1`) and `page_size` (`1..1
   - `GET /api/v1/public/journals/{journal_slug}/volumes`: returns volumes containing at least one `published` issue for an active journal (draft issues and inactive journals hidden).
   - `GET /api/v1/public/journals/{journal_slug}/issues/{issue_id}`: returns published issue metadata and table of contents (published articles only; `draft` issues return `404`).
   - `GET /api/v1/public/articles?q=<query>&journal_slug=<optional>&year=<optional>&page=1&page_size=20`: paginated search across published articles in active journals matching `title`, `abstract`, `keywords`, or `DOI`.
-  - `GET /api/v1/public/articles/{manuscript_id}`: returns full published bibliographic metadata (ordered authors with affiliations & ORCIDs, DOI, issue/volume info, abstract, `html_url`, `pdf_url`); unpublished articles return `404`.
-  - `GET /api/v1/public/articles/{manuscript_id}/html`: returns a clean, XSS-escaped server-rendered HTML5 view (`text/html`) assembled from manuscript metadata + structured paragraphs from the latest version's `extracted_text` + PDF download link (`404` for unpublished).
-  - `GET /api/v1/public/articles/{manuscript_id}/pdf`: streams the latest published version PDF (`application/pdf`, `404` for unpublished).
+  - `GET /api/v1/public/articles/{manuscript_id}`: returns full published bibliographic metadata (ordered authors with affiliations & ORCIDs, DOI, issue/volume info, abstract, `html_url`, `pdf_url`, plus aggregate `view_count` and `download_count`); unpublished articles return `404`.
+  - `GET /api/v1/public/articles/{manuscript_id}/html`: returns a clean, XSS-escaped server-rendered HTML5 view (`text/html`) assembled from manuscript metadata + structured paragraphs from the latest version's `extracted_text` + PDF download link (`404` for unpublished), and automatically records an anonymous `view` `ArticleMetricEvent`.
+  - `GET /api/v1/public/articles/{manuscript_id}/pdf`: streams the latest published version PDF (`application/pdf`, `404` for unpublished), and automatically records an anonymous `download` `ArticleMetricEvent`.
 
 ### Automated Citation & Reference Validation in Production (11b)
 
@@ -298,6 +314,33 @@ Collection endpoints accept `page` (1-based, default `1`) and `page_size` (`1..1
   - `GET /api/v1/indexing/articles?journal_slug=<optional>&from_date=<optional>&until_date=<optional>&page=1&page_size=20`: returns `PaginatedResponse[IndexingArticleRecord]` containing OAI-PMH / Crossref-style JSON records (`oai_identifier`, `datestamp`, `set_spec`, `article_id`, `type="journal-article"`, `doi`, `title`, `abstract`, `keywords`, `subject_area`, ordered `authors` with `given`/`family`/`affiliation`/`orcid`, `journal` metadata, `volume`, `issue`, `page_range`, `publication_year`, `published_at`, and canonical `urls` for detail/HTML/PDF/BibTeX/RIS/CSL-JSON).
   - Strictly excludes all unpublished manuscripts, articles in `draft` issues, and articles belonging to inactive journals.
   - `from_date` and `until_date` accept ISO 8601 date strings (`YYYY-MM-DD`, treated as inclusive UTC day bounds) or full ISO 8601 datetimes; malformed values return `400 invalid_date_format` and inverted ranges (`from_date > until_date`) return `400 invalid_date_range`.
+
+### Journal & Article Analytics (13)
+
+- **Anonymous Public Engagement Tracking:**
+  - `GET /api/v1/public/articles/{manuscript_id}/html` automatically persists an anonymous `view` event in `article_metric_events`; `GET /api/v1/public/articles/{manuscript_id}/pdf` automatically persists an anonymous `download` event (only on successful delivery; `404` requests never record events).
+  - All public article metadata payloads (`GET /api/v1/public/articles/{manuscript_id}`, `GET /api/v1/public/articles`, and `GET /api/v1/public/journals/{journal_slug}/issues/{issue_id}`) expose additive aggregate `view_count` and `download_count` integers computed via batch aggregation.
+- **Chief Editor Journal Analytics Dashboard (`GET /api/v1/journals/{journal_id}/analytics?top_limit=10`):**
+  - Restricted strictly to the journal's `chief_editor` or `System Admin` (`403 journal_role_required` for authors, reviewers, handling editors, and Chief Editors of other journals; `404` for nonexistent journals).
+  - Returns `total_submissions` (excluding unpublished `draft` manuscripts), `submissions_by_status` across all 9 non-draft workflow statuses, `decided_count` / `accepted_count` / `rejected_count`, zero-division-safe `acceptance_rate` and `rejection_rate` in `[0.0, 1.0]`, `avg_days_to_first_decision` (measuring submission to earliest editorial decision or desk rejection) and `avg_days_to_publication` (`null` when no decided/published submissions exist), journal-wide `total_views` and `total_downloads`, and `top_articles` ranked by total engagement (`view_count + download_count`, bounded by `top_limit` `1..50`).
+
+### Optional APC Fee Invoicing, Simulated Payments & Waiver Workflow (14)
+
+- **Automatic & Manual Invoice Issuance:**
+  - When a manuscript is accepted (`POST /api/v1/manuscripts/{manuscript_id}/decisions` with `decision="accept"`) in a journal where `apc_enabled=true`, an `ApcInvoice` (`status="pending"`, `amount_cents=journal.apc_amount_cents`, `currency=journal.apc_currency`, unique `invoice_number`) is automatically created and tied to the manuscript and submitting author. Journals with `apc_enabled=false` do not generate or require invoices.
+  - `POST /api/v1/manuscripts/{manuscript_id}/apc-invoice` (`201 Created`, non-COI Chief Editor or System Admin; `403` otherwise): manually issues an invoice for an `accepted` or `production` manuscript with optional `amount_cents`/`currency` overrides (`409 apc_invoice_already_exists` if already issued; `409 manuscript_not_eligible_for_invoice` for other statuses).
+- **Author Viewing, Simulated Payment, Receipt & Waiver Requests:**
+  - `GET /api/v1/manuscripts/{manuscript_id}/apc-invoice` and `GET /api/v1/apc-invoices/{invoice_id}`: accessible strictly to the submitting author (`payer_user_id`), non-COI journal Chief Editor, or System Admin (`403 apc_invoice_access_forbidden` for other authors or cross-journal editors; `404 apc_invoice_not_found` if absent).
+  - `POST /api/v1/apc-invoices/{invoice_id}/pay`: zero-cost simulated payment (`pending -> paid`) recording `paid_at`, `paid_by_id`, and a unique `receipt_number` (`RCPT-...`) with zero external payment gateway calls. Available to the submitting author (simulated payment) and non-COI Chief Editor / System Admin (mark as paid). Non-`pending` invoices return `409 invalid_invoice_transition`.
+  - `GET /api/v1/apc-invoices/{invoice_id}/receipt`: returns the full payment receipt (`invoice_number`, `receipt_number`, manuscript/journal titles, payer details, `amount_cents`, `currency`, `status`, `paid_at`, optional `refunded_at`) for `paid` or `refunded` invoices (`409 apc_receipt_unavailable` for `pending` or `waived` invoices).
+  - `POST /api/v1/apc-invoices/{invoice_id}/waiver-request`: submitting author only (`403 apc_waiver_request_forbidden` otherwise); records `waiver_requested=true`, written `waiver_request_reason`, and `waiver_requested_at` on a `pending` invoice.
+- **Chief Editor Management, Waivers & Simulated Refunds:**
+  - `GET /api/v1/journals/{journal_id}/apc-invoices?status=pending|paid|waived|refunded&page=1&page_size=20` (journal Chief Editor or System Admin; `403` otherwise): paginated list of journal APC invoices filterable by status.
+  - `POST /api/v1/apc-invoices/{invoice_id}/waive` (non-COI Chief Editor or System Admin; `403 apc_chief_editor_required` for authors or conflicted editors): transitions `pending -> waived` with required audited `waiver_reason`, `waived_by_id`, and `waived_at` (`409 invalid_invoice_transition` for non-`pending` invoices).
+  - `POST /api/v1/apc-invoices/{invoice_id}/refund` (non-COI Chief Editor or System Admin; `403 apc_chief_editor_required` otherwise): issues a zero-cost simulated refund (`paid -> refunded`) with optional `refund_reason`, `refunded_by_id`, and `refunded_at` (`409 invalid_invoice_transition` for non-`paid` invoices).
+- **Publication Quality Gate (`production -> published`):**
+  - When `journal.apc_enabled=true`, `POST /api/v1/manuscripts/{manuscript_id}/publish` requires the manuscript's `ApcInvoice` to be `paid` or `waived`; otherwise it returns `409 Conflict` (`code: "apc_payment_required"`).
+  - A non-conflicted Chief Editor or System Admin may bypass the gate by supplying a non-empty `override_reason` in the publish payload (recorded permanently in `manuscript_status_history.note`); Handling Editors or conflicted Chief Editors supplying `override_reason` receive `403 Forbidden` (`code: "quality_gate_override_forbidden"`).
 
 ---
 

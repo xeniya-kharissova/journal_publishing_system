@@ -8,6 +8,7 @@ from sqlalchemy.orm import Session, selectinload
 from app.adapters.email import EmailAdapter
 from app.adapters.plagiarism import PlagiarismProvider
 from app.adapters.storage import StorageAdapter
+from app.core.config import Settings
 from app.core.errors import BadRequestError, ConflictError, ForbiddenError, NotFoundError
 from app.models.journal import JournalMembership, JournalRole, JournalWorkflowConfig
 from app.models.manuscript import (
@@ -183,6 +184,7 @@ def submit_manuscript(
     manuscript_id: int,
     current_user: User,
     note: str | None = None,
+    settings: Settings | None = None,
     email_adapter: EmailAdapter | None = None,
     storage: StorageAdapter | None = None,
     plagiarism_provider: PlagiarismProvider | None = None,
@@ -193,6 +195,18 @@ def submit_manuscript(
         raise ForbiddenError(
             "Only the submitting author can submit this manuscript.",
             code="manuscript_submit_forbidden",
+            details={"manuscript_id": manuscript_id},
+        )
+
+    if (
+        settings is not None
+        and settings.require_email_verification
+        and not current_user.is_system_admin
+        and not current_user.is_email_verified
+    ):
+        raise ForbiddenError(
+            "Please verify your email address before submitting a manuscript.",
+            code="email_not_verified",
             details={"manuscript_id": manuscript_id},
         )
 

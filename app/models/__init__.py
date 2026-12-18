@@ -1,8 +1,11 @@
 """SQLAlchemy ORM models registry."""
 
 from app.core.database import Base
+from app.models.analytics import ArticleMetricEvent, ArticleMetricEventType
+from app.models.apc import ApcInvoice, ApcInvoiceStatus
 from app.models.decision import EditorialDecision, EditorialDecisionType
 from app.models.editor_invitation import EditorInvitation, EditorInvitationStatus
+from app.models.email_verification import EmailVerificationToken
 from app.models.journal import (
     AnonymityMode,
     Journal,
@@ -42,11 +45,16 @@ from app.models.review import (
     ReviewInvitationStatus,
     ReviewRecommendation,
 )
+from app.models.revoked_token import RevokedToken
 from app.models.technical_check import TechnicalCheckReport, TechnicalCheckStatus
 from app.models.user import User
 
 __all__ = [
     "AnonymityMode",
+    "ApcInvoice",
+    "ApcInvoiceStatus",
+    "ArticleMetricEvent",
+    "ArticleMetricEventType",
     "Base",
     "EditorialDecision",
     "EditorialDecisionType",
@@ -55,6 +63,7 @@ __all__ = [
     "EmailLog",
     "EmailLogStatus",
     "EmailProvider",
+    "EmailVerificationToken",
     "Issue",
     "IssueStatus",
     "Journal",
@@ -79,6 +88,7 @@ __all__ = [
     "ReviewInvitation",
     "ReviewInvitationStatus",
     "ReviewRecommendation",
+    "RevokedToken",
     "TechnicalCheckReport",
     "TechnicalCheckStatus",
     "User",
