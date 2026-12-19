@@ -380,23 +380,27 @@ def test_admin_email_logs_recipient_email_supports_case_insensitive_substring_se
     _create_and_submit_manuscript(client, author_headers, journal_id=journal["id"])
 
     # Case-insensitive substring on domain fragment matches only chief_alpha
+    # (1 registration verification email + 1 manuscript_submitted email)
     sub_resp = client.get(
         "/api/v1/admin/email-logs",
         headers=admin_headers,
         params={"recipient_email": "UNI-ALPHA"},
     )
     assert sub_resp.status_code == 200, sub_resp.text
-    assert sub_resp.json()["total"] == 1
-    assert sub_resp.json()["items"][0]["recipient_email"] == "chief.alpha@uni-alpha.edu"
+    assert sub_resp.json()["total"] == 2
+    assert all(
+        item["recipient_email"] == "chief.alpha@uni-alpha.edu"
+        for item in sub_resp.json()["items"]
+    )
 
-    # Substring on local-part fragment matches both chief.* recipients
+    # Substring on local-part fragment matches both chief.* recipients (2 each)
     both_resp = client.get(
         "/api/v1/admin/email-logs",
         headers=admin_headers,
         params={"recipient_email": "chief."},
     )
     assert both_resp.status_code == 200, both_resp.text
-    assert both_resp.json()["total"] == 2
+    assert both_resp.json()["total"] == 4
 
     # LIKE wildcard characters (%) are treated literally, not as wildcards
     wildcard_resp = client.get(

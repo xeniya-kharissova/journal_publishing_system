@@ -37,6 +37,7 @@ from app.schemas.auth import (
     RegisterRequest,
     TokenResponse,
 )
+from app.services import notification_service
 
 logger = logging.getLogger(__name__)
 
@@ -49,6 +50,43 @@ _PASSWORD_RESET_REQUEST_ACK = (
 def _hash_token(raw_token: str) -> str:
     """Return the SHA-256 hex digest of a plaintext single-use token."""
     return hashlib.sha256(raw_token.encode("utf-8")).hexdigest()
+
+
+def _dispatch_and_audit_auth_email(
+    db: Session,
+    *,
+    user: User,
+    subject: str,
+    body: str,
+    email_adapter: EmailAdapter | None,
+    failure_context: str,
+) -> None:
+    """Dispatch an authentication email and persist its audit log without raising."""
+    if email_adapter is None:
+        return
+
+    try:
+        result = email_adapter.send_email(
+            recipient_email=user.email,
+            subject=subject,
+            body=body,
+        )
+    except Exception as exc:
+        logger.warning(
+            "%s dispatch failed (non-fatal): user_id=%s error=%s: %s",
+            failure_context,
+            user.id,
+            type(exc).__name__,
+            exc,
+        )
+    else:
+        notification_service.persist_email_audit_log(
+            db,
+            recipient_email=user.email,
+            subject=subject,
+            body=body,
+            result=result,
+        )
 
 
 def _issue_email_verification_token(
@@ -72,9 +110,6 @@ def _issue_email_verification_token(
     db.add(verification_token)
     db.commit()
 
-    if email_adapter is None:
-        return
-
     body = (
         f"Hello {user.full_name},\n\n"
         "Please verify your email address to complete your account setup.\n\n"
@@ -82,19 +117,14 @@ def _issue_email_verification_token(
         f"This single-use token expires in {expire_hours} hours.\n"
         "If you did not create this account, you can safely ignore this email."
     )
-    try:
-        email_adapter.send_email(
-            recipient_email=user.email,
-            subject="Verify Your Email Address",
-            body=body,
-        )
-    except Exception as exc:
-        logger.warning(
-            "Email verification dispatch failed (non-fatal): user_id=%s error=%s: %s",
-            user.id,
-            type(exc).__name__,
-            exc,
-        )
+    _dispatch_and_audit_auth_email(
+        db,
+        user=user,
+        subject="Verify Your Email Address",
+        body=body,
+        email_adapter=email_adapter,
+        failure_context="Email verification",
+    )
 
 
 def _ensure_utc(dt: datetime) -> datetime:
@@ -301,19 +331,14 @@ def request_password_reset(
         f"This single-use token expires in {settings.password_reset_token_expire_minutes} minutes.\n"
         "If you did not request a password reset, you can safely ignore this email."
     )
-    try:
-        email_adapter.send_email(
-            recipient_email=user.email,
-            subject="Password Reset Instructions",
-            body=body,
-        )
-    except Exception as exc:
-        logger.warning(
-            "Password reset email dispatch failed (non-fatal): user_id=%s error=%s: %s",
-            user.id,
-            type(exc).__name__,
-            exc,
-        )
+    _dispatch_and_audit_auth_email(
+        db,
+        user=user,
+        subject="Password Reset Instructions",
+        body=body,
+        email_adapter=email_adapter,
+        failure_context="Password reset email",
+    )
 
     return PasswordResetRequestResponse(message=_PASSWORD_RESET_REQUEST_ACK)
 

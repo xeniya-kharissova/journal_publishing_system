@@ -739,13 +739,14 @@ def test_database_email_adapter_persistence_and_admin_email_logs_rbac(
         assert denied.json()["code"] == "admin_required"
 
     # System Admin inspects persisted database email logs newest-first
+    # (4 registration verification emails + 2 workflow emails = 6 total)
     logs_resp = client.get("/api/v1/admin/email-logs?page=1&page_size=20", headers=admin_headers)
     assert logs_resp.status_code == 200
     data = logs_resp.json()
     assert data["page"] == 1
     assert data["page_size"] == 20
-    assert data["total"] == 2
-    assert len(data["items"]) == 2
+    assert data["total"] == 6
+    assert len(data["items"]) == 6
 
     newest, older = data["items"][0], data["items"][1]
     assert newest["id"] > older["id"]
@@ -759,13 +760,14 @@ def test_database_email_adapter_persistence_and_admin_email_logs_rbac(
     assert older["provider"] == "database"
     assert older["status"] == "logged"
 
-    # Filtering & pagination on /admin/email-logs
+    # Filtering & pagination on /admin/email-logs (chief has 1 verification + 1 submission email)
     paged = client.get(
         f"/api/v1/admin/email-logs?page=1&page_size=1&status=logged&recipient_email={chief['email']}",
         headers=admin_headers,
     )
     assert paged.status_code == 200
-    assert paged.json()["total"] == 1
+    assert paged.json()["total"] == 2
+    assert len(paged.json()["items"]) == 1
     assert paged.json()["items"][0]["recipient_email"] == chief["email"]
 
 
@@ -878,6 +880,10 @@ def test_per_journal_email_templates_catalog_customization_unknown_placeholders_
     assert refetched["manuscript_submitted"]["customized"] is True
     assert sum(1 for t in refetched.values() if t["customized"]) == 1
 
+    baseline_email_logs_total = client.get(
+        "/api/v1/admin/email-logs", headers=admin_headers
+    ).json()["total"]
+
     # Trigger manuscript_submitted -> renders custom template safely without failing on unknown/malformed placeholders
     ms1 = _create_and_upload_draft(
         client,
@@ -888,8 +894,9 @@ def test_per_journal_email_templates_catalog_customization_unknown_placeholders_
     )
     assert client.post(f"/api/v1/manuscripts/{ms1['id']}/submit", headers=author1_headers).status_code == 200
 
-    logs = client.get("/api/v1/admin/email-logs", headers=admin_headers).json()["items"]
-    assert len(logs) == 1
+    logs_data = client.get("/api/v1/admin/email-logs", headers=admin_headers).json()
+    assert logs_data["total"] == baseline_email_logs_total + 1
+    logs = logs_data["items"]
     assert logs[0]["subject"] == f"CUSTOM [Journal Alpha] Paper #{ms1['id']} {{unknown_key}}"
     assert (
         logs[0]["body"]
@@ -918,8 +925,11 @@ def test_per_journal_email_templates_catalog_customization_unknown_placeholders_
     )
     assert client.post(f"/api/v1/manuscripts/{ms2['id']}/submit", headers=author1_headers).status_code == 200
 
-    # Email count stays 1 (email paused), while Chief still received 2nd in-app notification
-    assert client.get("/api/v1/admin/email-logs", headers=admin_headers).json()["total"] == 1
+    # Email count stays unchanged (email paused), while Chief still received 2nd in-app notification
+    assert (
+        client.get("/api/v1/admin/email-logs", headers=admin_headers).json()["total"]
+        == baseline_email_logs_total + 1
+    )
     assert client.get("/api/v1/notifications", headers=chief1_headers).json()["total"] == 2
 
 
@@ -983,6 +993,7 @@ def test_smtp_email_adapter_success_and_non_fatal_failure_handling(
     )
     smtp_client = next(gen)
     try:
+        monkeypatch.setattr(smtplib, "SMTP", _failing_smtp)
         admin_headers = _create_admin_headers(smtp_client, db_session, email="admin.smtp@example.org", full_name="Admin SMTP")
         chief, chief_headers = _register_and_headers(smtp_client, email="chief.smtp@example.org", full_name="Chief SMTP")
         editor, _ = _register_and_headers(smtp_client, email="editor.smtp@example.org", full_name="Editor SMTP")
@@ -1000,15 +1011,19 @@ def test_smtp_email_adapter_success_and_non_fatal_failure_handling(
             co_authors=[{"full_name": "Author SMTP", "email": author["email"], "is_corresponding": True}],
         )
 
+        baseline_logs_count = smtp_client.get(
+            "/api/v1/admin/email-logs", headers=admin_headers
+        ).json()["total"]
+
         # 1. Unreachable SMTP must NOT fail POST /submit, still creates notification, logs status="failed"
-        monkeypatch.setattr(smtplib, "SMTP", _failing_smtp)
         submit_resp = smtp_client.post(f"/api/v1/manuscripts/{ms['id']}/submit", headers=author_headers)
         assert submit_resp.status_code == 200
         assert submit_resp.json()["status"] == "submitted"
 
         assert smtp_client.get("/api/v1/notifications", headers=chief_headers).json()["total"] == 1
-        failed_logs = smtp_client.get("/api/v1/admin/email-logs", headers=admin_headers).json()["items"]
-        assert len(failed_logs) == 1
+        failed_logs_data = smtp_client.get("/api/v1/admin/email-logs", headers=admin_headers).json()
+        assert failed_logs_data["total"] == baseline_logs_count + 1
+        failed_logs = failed_logs_data["items"]
         assert failed_logs[0]["provider"] == "smtp"
         assert failed_logs[0]["status"] == "failed"
         assert "Connection refused" in (failed_logs[0]["error_message"] or "")

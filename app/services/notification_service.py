@@ -171,29 +171,33 @@ def _resolve_effective_template(
     return override.subject_template, override.body_template, True
 
 
-def _persist_email_audit_log(
+def persist_email_audit_log(
     db: Session,
     *,
     recipient_email: str,
     subject: str,
     body: str,
-    result: EmailDispatchResult,
+    result: EmailDispatchResult | None,
 ) -> None:
     """Persist an EmailLog row in the service layer when requested by the dispatch result."""
-    if not result.persist_audit_log:
+    if result is None or not getattr(result, "persist_audit_log", False):
         return
-    provider_value = (
-        result.provider.value if isinstance(result.provider, EmailProvider) else str(result.provider)
-    )
-    log_entry = EmailLog(
-        recipient_email=recipient_email,
-        subject=subject,
-        body=body,
-        status=result.status.value,
-        provider=provider_value,
-        error_message=result.error_message,
-    )
+    provider_value = "unknown"
     try:
+        status_value = (
+            result.status.value if isinstance(result.status, EmailLogStatus) else str(result.status)
+        )
+        provider_value = (
+            result.provider.value if isinstance(result.provider, EmailProvider) else str(result.provider)
+        )
+        log_entry = EmailLog(
+            recipient_email=recipient_email,
+            subject=subject[:_MAX_EMAIL_SUBJECT_LEN],
+            body=body,
+            status=status_value,
+            provider=provider_value,
+            error_message=result.error_message,
+        )
         db.add(log_entry)
         db.commit()
     except Exception as exc:
@@ -281,7 +285,7 @@ def dispatch_workflow_event(
             )
             continue
 
-        _persist_email_audit_log(
+        persist_email_audit_log(
             db,
             recipient_email=recipient.email,
             subject=email_subject,
@@ -817,7 +821,7 @@ def notify_manual_escalation(
                 exc,
             )
             continue
-        _persist_email_audit_log(
+        persist_email_audit_log(
             db,
             recipient_email=recipient.email,
             subject=email_subject,
