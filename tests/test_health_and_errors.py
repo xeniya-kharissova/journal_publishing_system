@@ -43,6 +43,16 @@ def test_cors_allows_configured_frontend_origin(client: TestClient) -> None:
     assert response.headers.get("access-control-allow-origin") == "http://localhost:5173"
 
 
+def test_cors_exposes_content_disposition_header(client: TestClient) -> None:
+    response = client.get(
+        "/health",
+        headers={"Origin": "http://localhost:5173"},
+    )
+    assert response.status_code == 200
+    exposed = response.headers.get("access-control-expose-headers", "")
+    assert "Content-Disposition" in exposed
+
+
 def test_sqlite_foreign_key_enforcement_is_enabled(db_session: Session) -> None:
     result = db_session.execute(text("PRAGMA foreign_keys")).scalar()
     assert result == 1

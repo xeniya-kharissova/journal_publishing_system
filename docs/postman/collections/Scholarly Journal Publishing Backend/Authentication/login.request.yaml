@@ -11,8 +11,8 @@ body:
   type: json
   content: |-
     {
-      "email": "user@example.com",
-      "password": "password123"
+      "email": "admin@journal-platform.org",
+      "password": "DemoPassword123!"
     }
 scripts:
   - type: afterResponse
@@ -21,4 +21,7 @@ scripts:
       const json = pm.response.json();
       if (json.access_token) {
         pm.collectionVariables.set("accessToken", json.access_token);
+        if (pm.environment.name) {
+          pm.environment.set("accessToken", json.access_token);
+        }
       }

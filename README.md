@@ -15,6 +15,16 @@ Built with **Python 3.11+**, **FastAPI**, **Pydantic v2**, **SQLAlchemy 2.0**, a
 
 ## Quickstart
 
+### Prerequisites & Clone
+
+Verify that **Python 3.11 or higher** is installed, then clone the repository and enter the project directory:
+
+```bash
+python3 --version  # Windows PowerShell: python --version (requires 3.11+)
+git clone https://github.com/xeniya-kharissova/journal_publishing_system.git
+cd journal_publishing_system
+```
+
 ### Windows (PowerShell)
 
 ```powershell
@@ -43,6 +53,7 @@ Once running:
 - **Interactive Swagger UI:** http://127.0.0.1:8000/docs
 - **ReDoc:** http://127.0.0.1:8000/redoc
 - **OpenAPI JSON (for Postman/Insomnia):** http://127.0.0.1:8000/openapi.json
+- **Postman Collection & QA Guide:** [docs/postman/README.md](docs/postman/README.md)
 - **Health Check:** http://127.0.0.1:8000/health
 
 ## Running Tests
