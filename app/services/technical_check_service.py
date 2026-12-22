@@ -1,6 +1,7 @@
 """Automated pre-review technical, scholarly structure, and double-anonymous leak screening."""
 
 from collections import Counter
+from dataclasses import dataclass
 import io
 import json
 import math
@@ -16,7 +17,7 @@ from app.adapters.similarity import clamp_similarity_percentage, tokenize_raw_wo
 from app.adapters.storage import StorageAdapter
 from app.core.errors import ForbiddenError
 from app.core.orcid import is_valid_orcid
-from app.models.journal import AnonymityMode
+from app.models.journal import AnonymityMode, Journal
 from app.models.manuscript import Manuscript, ManuscriptStatus, ManuscriptVersion
 from app.models.technical_check import TechnicalCheckReport, TechnicalCheckStatus
 from app.models.user import User
@@ -59,7 +60,41 @@ _TORTURED_PHRASE_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = tuple(
     )
     for phrase in _TORTURED_PHRASES
 )
-_SENTENCE_BOUNDARY_RE = re.compile(r"[.!?\n]+")
+_SENTENCE_BOUNDARY_RE = re.compile(r"[.!?]+|\n\s*\n")
+_RUNNING_HEADER_MAX_ALPHA_WORDS = 18
+_RUNNING_HEADER_MIN_UNIQUE_RATIO = 0.5
+_BOILERPLATE_MAX_ALPHA_WORDS = 30
+_TABLE_LINE_MIN_NUMERIC_TOKENS = 2
+_TABLE_LINE_MIN_NUMERIC_RATIO = 0.35
+
+_NON_TERMINAL_ABBREV_RE = re.compile(
+    r"(?:\bet\s+al|\bvol|\bno|\bpp|\bp|\bed|\beds|\binc|\bltd|\bdept|\buniv|\bfig|\bfigs|\btab|\bsec)\.$",
+    re.IGNORECASE,
+)
+_BOILERPLATE_STRONG_RE = re.compile(
+    r"(?:©|\(c\)\s*\d{4}|\bcopyright\b\s*(?:©|\(c\)|\d{4})|\ball\s+rights\s+reserved\b|"
+    r"\be?-?issn\b|\bisbn\b|\bdoi\s*[:/]\s*10\.|doi\.org/10\.|"
+    r"\bvol(?:ume)?\.?\s*\d+\b|"
+    r"^\s*pp?\.\s*\d+(?:\s*[-–—]\s*\d+)?\s*$|"
+    r"\bdownloaded\s+from\s+(?:https?://|\S+\.\S+)|"
+    r"\bcreative\s+commons\b|\bcc[\s\-]+by\b|"
+    r"\blicensed\s+under\s+(?:a\s+)?(?:creative\s+commons|cc\b)|"
+    r"\barxiv:\d{4}\.\d+)",
+    re.IGNORECASE,
+)
+_BOILERPLATE_NON_PROSE_RE = re.compile(
+    r"(?:\bopen\s+access\b|\bpreprint\b|\bpublished\s+by\b|\bcopyright\b|"
+    r"\bdownloaded\s+from\b|\blicensed\s+under\b|"
+    r"(?:^|[|\-—–•·,/]\s*|\s+)page\s+\d+(?:\s+of\s+\d+)?\b)",
+    re.IGNORECASE,
+)
+_SECTION_HEADING_LINE_RE = re.compile(
+    r"^\s*(?:(?:\d+(?:\.\d+)*|[IVX]+)\.?\s+)?[A-Z][A-Za-z0-9\s,&:/\-]{0,70}$"
+)
+_HEADER_SEGMENT_SPLIT_RE = re.compile(r"\s*(?:\||—|–|•|·|\s-\s)\s*")
+_NUMERIC_CELL_RE = re.compile(
+    r"^[+\-−±<>≤≥~≈]?(?:\d+(?:[.,]\d+)*|\.\d+)(?:[eE][+\-−]?\d+)?%?$"
+)
 
 _ABSTRACT_HEADING_RE = re.compile(
     r"^\s*(?:(?:\d+(?:\.\d+)*|[IVX]+)\.?\s+)?(?:abstract|summary)\b(?:\s*[:.\-—–])?",
@@ -473,8 +508,226 @@ def _shannon_entropy_bits(tokens: list[str]) -> float:
     return -sum((c / total) * math.log2(c / total) for c in counts.values())
 
 
+@dataclass(frozen=True)
+class _ParsedLine:
+    index: int
+    text: str
+    alpha_words: tuple[str, ...]
+    ends_with_sentence_punct: bool
+    excluded: bool
+
+
+def _alpha_words(text: str) -> list[str]:
+    return [w for w in tokenize_raw_words(text) if any(ch.isalpha() for ch in w)]
+
+
+def _ends_with_terminal_sentence_punctuation(line: str) -> bool:
+    stripped = line.rstrip(" \t\"')]}»”’")
+    if not stripped:
+        return False
+    if stripped.endswith("...") or stripped.endswith("…"):
+        return False
+    if stripped[-1] not in ".!?":
+        return False
+    if stripped[-1] == "." and _NON_TERMINAL_ABBREV_RE.search(stripped) is not None:
+        return False
+    return True
+
+
+def _is_boilerplate_line(line: _ParsedLine) -> bool:
+    if len(line.alpha_words) > _BOILERPLATE_MAX_ALPHA_WORDS:
+        return False
+    if _BOILERPLATE_STRONG_RE.search(line.text) is not None:
+        return True
+    if not line.ends_with_sentence_punct and _BOILERPLATE_NON_PROSE_RE.search(line.text) is not None:
+        return True
+    return False
+
+
+def _matches_reference_title(
+    candidate_words: tuple[str, ...] | list[str],
+    candidate_norm: str,
+    ref_words: list[str],
+    ref_norm: str,
+    *,
+    min_words: int,
+    max_extra_words: int | None = None,
+) -> bool:
+    if not ref_norm:
+        return False
+    if candidate_norm == ref_norm:
+        return True
+    if len(candidate_words) >= min_words and candidate_norm in ref_norm:
+        return True
+    if len(ref_words) >= min_words and ref_norm in candidate_norm:
+        if max_extra_words is None or len(candidate_words) <= len(ref_words) + max_extra_words:
+            return True
+    return False
+
+
+def _matches_title_or_journal(
+    line: _ParsedLine,
+    *,
+    title_words: list[str],
+    journal_words: list[str],
+) -> bool:
+    if not line.alpha_words or len(line.alpha_words) > 25:
+        return False
+    if not title_words and not journal_words:
+        return False
+
+    line_norm = " ".join(line.alpha_words)
+    title_norm = " ".join(title_words)
+    journal_norm = " ".join(journal_words)
+
+    if (title_norm and line_norm == title_norm) or (journal_norm and line_norm == journal_norm):
+        return True
+
+    if line.ends_with_sentence_punct:
+        return False
+
+    if _matches_reference_title(
+        line.alpha_words, line_norm, title_words, title_norm, min_words=3, max_extra_words=8
+    ) or _matches_reference_title(
+        line.alpha_words, line_norm, journal_words, journal_norm, min_words=2, max_extra_words=8
+    ):
+        return True
+
+    if _HEADER_SEGMENT_SPLIT_RE.search(line.text) is not None and len(line.alpha_words) <= 20:
+        for segment in _HEADER_SEGMENT_SPLIT_RE.split(line.text):
+            seg_words = _alpha_words(segment)
+            if len(seg_words) < 2:
+                continue
+            seg_norm = " ".join(seg_words)
+            if _matches_reference_title(
+                seg_words, seg_norm, title_words, title_norm, min_words=3
+            ) or _matches_reference_title(
+                seg_words, seg_norm, journal_words, journal_norm, min_words=2
+            ):
+                return True
+
+    return False
+
+
+def _is_numeric_or_tabular_line(line: _ParsedLine) -> bool:
+    if line.ends_with_sentence_punct:
+        return False
+    numeric_count = 0
+    for raw_token in line.text.split():
+        cleaned = raw_token.strip("()[]{}|,;:")
+        if cleaned and _NUMERIC_CELL_RE.match(cleaned) is not None:
+            numeric_count += 1
+    if numeric_count < _TABLE_LINE_MIN_NUMERIC_TOKENS:
+        return False
+    total = numeric_count + len(line.alpha_words)
+    return total > 0 and (numeric_count / total) >= _TABLE_LINE_MIN_NUMERIC_RATIO
+
+
+def _is_standalone_section_heading(line: _ParsedLine) -> bool:
+    if line.ends_with_sentence_punct:
+        return False
+    if not (1 <= len(line.alpha_words) <= 10):
+        return False
+    return _SECTION_HEADING_LINE_RE.match(line.text) is not None
+
+
+def _filter_body_lines_for_integrity(
+    extracted_text: str,
+    *,
+    manuscript_title: str | None = None,
+    journal_title: str | None = None,
+) -> str:
+    """Exclude running headers, footers, publisher boilerplate, title lines, and numeric tables."""
+    title_words = _alpha_words(manuscript_title or "")
+    journal_words = _alpha_words(journal_title or "")
+
+    # Track non-empty lines and paragraph breaks (blank lines / excluded artifacts).
+    parsed_lines: list[_ParsedLine | None] = []
+    line_idx = 0
+    for raw_line in extracted_text.replace("\r\n", "\n").replace("\r", "\n").split("\n"):
+        cleaned = " ".join(raw_line.split()).strip()
+        if not cleaned:
+            parsed_lines.append(None)
+            continue
+        candidate = _ParsedLine(
+            index=line_idx,
+            text=cleaned,
+            alpha_words=tuple(_alpha_words(cleaned)),
+            ends_with_sentence_punct=_ends_with_terminal_sentence_punctuation(cleaned),
+            excluded=False,
+        )
+        excluded = (
+            _is_boilerplate_line(candidate)
+            or _matches_title_or_journal(
+                candidate,
+                title_words=title_words,
+                journal_words=journal_words,
+            )
+            or _is_numeric_or_tabular_line(candidate)
+        )
+        parsed_lines.append(
+            _ParsedLine(
+                index=candidate.index,
+                text=candidate.text,
+                alpha_words=candidate.alpha_words,
+                ends_with_sentence_punct=candidate.ends_with_sentence_punct,
+                excluded=excluded,
+            )
+        )
+        line_idx += 1
+
+    short_line_positions: dict[str, list[int]] = {}
+    for entry in parsed_lines:
+        if entry is None or entry.excluded or entry.ends_with_sentence_punct:
+            continue
+        if not (1 <= len(entry.alpha_words) <= _RUNNING_HEADER_MAX_ALPHA_WORDS):
+            continue
+        if (len(set(entry.alpha_words)) / len(entry.alpha_words)) < _RUNNING_HEADER_MIN_UNIQUE_RATIO:
+            continue
+        norm_key = " ".join(entry.alpha_words)
+        short_line_positions.setdefault(norm_key, []).append(entry.index)
+
+    repeated_header_keys: set[str] = {
+        key
+        for key, positions in short_line_positions.items()
+        if len(positions) >= 2
+        and any(positions[i + 1] - positions[i] > 1 for i in range(len(positions) - 1))
+    }
+
+    paragraphs: list[str] = []
+    current_para: list[str] = []
+    for entry in parsed_lines:
+        if entry is None:
+            if current_para:
+                paragraphs.append(" ".join(current_para))
+                current_para = []
+            continue
+        is_repeated_header = (
+            not entry.ends_with_sentence_punct
+            and bool(entry.alpha_words)
+            and " ".join(entry.alpha_words) in repeated_header_keys
+        )
+        if entry.excluded or is_repeated_header:
+            if current_para:
+                paragraphs.append(" ".join(current_para))
+                current_para = []
+            continue
+        if not current_para and _is_standalone_section_heading(entry):
+            paragraphs.append(entry.text)
+            continue
+        current_para.append(entry.text)
+
+    if current_para:
+        paragraphs.append(" ".join(current_para))
+
+    return "\n\n".join(paragraphs)
+
+
 def _evaluate_text_integrity_anomalies(
     extracted_text: str,
+    *,
+    manuscript_title: str | None = None,
+    journal_title: str | None = None,
 ) -> TechnicalCheckRuleResult:
     """Detect known scholarly tortured phrases and severely repetitive / low-entropy text blocks."""
     normalized_text = " ".join(extracted_text.split())
@@ -484,14 +737,20 @@ def _evaluate_text_integrity_anomalies(
         if pattern.search(normalized_text) is not None
     ]
 
+    filtered_text = _filter_body_lines_for_integrity(
+        extracted_text,
+        manuscript_title=manuscript_title,
+        journal_title=journal_title,
+    )
+
     # 1. Detect exact repeated sentences/blocks (>= 6 words repeated >= 4 times).
     sentence_counts: Counter[str] = Counter()
     sentence_originals: dict[str, str] = {}
-    for raw_sentence in _SENTENCE_BOUNDARY_RE.split(extracted_text):
+    for raw_sentence in _SENTENCE_BOUNDARY_RE.split(filtered_text):
         cleaned = " ".join(raw_sentence.split()).strip()
         if not cleaned:
             continue
-        words = [w for w in tokenize_raw_words(cleaned) if any(ch.isalpha() for ch in w)]
+        words = _alpha_words(cleaned)
         if len(words) < REPETITIVE_SENTENCE_MIN_WORDS:
             continue
         norm_key = " ".join(words)
@@ -508,7 +767,7 @@ def _evaluate_text_integrity_anomalies(
     ]
 
     # 2. Detect low-entropy / low lexical diversity sliding windows over alphabetic words.
-    alpha_words = [w for w in tokenize_raw_words(extracted_text) if any(ch.isalpha() for ch in w)]
+    alpha_words = _alpha_words(filtered_text)
     min_unique_ratio: float | None = None
     min_entropy: float | None = None
     low_entropy_detected = False
@@ -835,7 +1094,14 @@ def run_technical_check_for_manuscript(
     checks.append(_evaluate_statistical_sanity(extracted_text))
 
     # Rule 9: Text Integrity & Anomaly Signals (warning on tortured phrases / repetitive blocks).
-    checks.append(_evaluate_text_integrity_anomalies(extracted_text))
+    journal_obj = manuscript.journal or db.get(Journal, manuscript.journal_id)
+    checks.append(
+        _evaluate_text_integrity_anomalies(
+            extracted_text,
+            manuscript_title=manuscript.title,
+            journal_title=journal_obj.title if journal_obj is not None else None,
+        )
+    )
 
     # Rule 10: Prior Rejected Resubmission Detection (same-journal only, non-blocking warning).
     checks.append(
