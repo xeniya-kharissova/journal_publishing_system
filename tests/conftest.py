@@ -1,6 +1,7 @@
 """Reusable pytest fixtures: isolated Alembic-migrated DB, TestClient, and auth helpers."""
 
 from collections.abc import Callable, Generator
+import os
 from pathlib import Path
 from typing import Any
 
@@ -23,12 +24,19 @@ PROJECT_ROOT = Path(__file__).resolve().parent.parent
 
 @pytest.fixture(scope="session")
 def test_settings(tmp_path_factory: pytest.TempPathFactory) -> Settings:
-    """Create isolated test settings backed by a temporary SQLite database."""
-    db_dir = tmp_path_factory.mktemp("test_db")
-    db_path = db_dir / "test_journal.db"
+    """Create isolated test settings backed by TEST_DATABASE_URL or a temporary SQLite database."""
+    configured_url = os.environ.get("TEST_DATABASE_URL", "").strip()
+    if configured_url:
+        database_url = configured_url
+    else:
+        db_dir = tmp_path_factory.mktemp("test_db")
+        db_path = db_dir / "test_journal.db"
+        database_url = f"sqlite:///{db_path.as_posix()}"
+
     return Settings(
+        _env_file=None,
         environment="test",
-        database_url=f"sqlite:///{db_path.as_posix()}",
+        database_url=database_url,
         jwt_secret_key="test-suite-secret-key-at-least-32-characters-long",
         jwt_algorithm="HS256",
         access_token_expire_minutes=30,
@@ -44,7 +52,10 @@ def migrated_engine(test_settings: Settings) -> Generator[Engine, None, None]:
     """Run real Alembic migrations against the isolated test database once per session."""
     alembic_cfg = Config(str(PROJECT_ROOT / "alembic.ini"))
     alembic_cfg.set_main_option("script_location", str(PROJECT_ROOT / "alembic"))
-    alembic_cfg.set_main_option("sqlalchemy.url", test_settings.database_url)
+    alembic_cfg.set_main_option(
+        "sqlalchemy.url",
+        test_settings.database_url.replace("%", "%%"),
+    )
     command.upgrade(alembic_cfg, "head")
 
     engine = create_db_engine(test_settings.database_url)

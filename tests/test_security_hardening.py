@@ -520,3 +520,20 @@ def test_readiness_probe_returns_200_when_healthy_and_503_when_degraded(
         assert body["storage"] == "ok"
         assert body["details"]["database"]
     app_bad_db.dependency_overrides.clear()
+
+
+def test_default_login_rate_limit_and_env_example_config_hygiene() -> None:
+    """Default login rate limit is demo-safe (30/min) and .env.example documents every Settings field."""
+    from pathlib import Path
+
+    default_settings = Settings(_env_file=None)
+    assert default_settings.rate_limit_login_max_requests == 30
+
+    env_example_path = Path(__file__).resolve().parent.parent / ".env.example"
+    env_example_text = env_example_path.read_text(encoding="utf-8")
+    missing_keys = [
+        field_name.upper()
+        for field_name in Settings.model_fields
+        if f"{field_name.upper()}=" not in env_example_text
+    ]
+    assert missing_keys == [], f"Missing settings in .env.example: {missing_keys}"

@@ -8,6 +8,7 @@ on:
 
 jobs:
   test:
+    name: SQLite CI
     runs-on: ubuntu-latest
 
     steps:
@@ -25,6 +26,16 @@ jobs:
           python -m pip install --upgrade pip
           pip install -e ".[dev]"
 
+      - name: Verify single Alembic migration head
+        run: |
+          HEADS=$(alembic heads)
+          echo "$HEADS"
+          HEAD_COUNT=$(printf "%s\n" "$HEADS" | grep -c "(head)")
+          if [ "$HEAD_COUNT" -ne 1 ]; then
+            echo "Expected exactly 1 Alembic head, found $HEAD_COUNT"
+            exit 1
+          fi
+
       - name: Run Alembic migrations and verify idempotent demo seed
         env:
           DATABASE_URL: sqlite:///./ci_smoke.db
@@ -35,4 +46,64 @@ jobs:
           python -m scripts.seed_demo
 
       - name: Run pytest suite
+        run: pytest -v
+
+  test-postgres:
+    name: PostgreSQL 16 Verification
+    runs-on: ubuntu-latest
+
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: journal_user
+          POSTGRES_PASSWORD: journal_password
+          POSTGRES_DB: journal_ci
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U journal_user -d journal_ci"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.11
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: "pip"
+
+      - name: Install dependencies and PostgreSQL driver
+        run: |
+          python -m pip install --upgrade pip
+          pip install -e ".[dev]" "psycopg[binary]>=3.2.0,<4.0.0"
+
+      - name: Verify single Alembic migration head
+        run: |
+          HEADS=$(alembic heads)
+          echo "$HEADS"
+          HEAD_COUNT=$(printf "%s\n" "$HEADS" | grep -c "(head)")
+          if [ "$HEAD_COUNT" -ne 1 ]; then
+            echo "Expected exactly 1 Alembic head, found $HEAD_COUNT"
+            exit 1
+          fi
+
+      - name: Run Alembic migrations from scratch and verify idempotent demo seed on PostgreSQL
+        env:
+          DATABASE_URL: postgresql+psycopg://journal_user:journal_password@localhost:5432/journal_ci
+          STORAGE_DIR: ./ci_storage_pg
+        run: |
+          alembic upgrade head
+          python -m scripts.seed_demo
+          python -m scripts.seed_demo
+
+      - name: Run pytest suite against PostgreSQL
+        env:
+          DATABASE_URL: postgresql+psycopg://journal_user:journal_password@localhost:5432/journal_ci
+          TEST_DATABASE_URL: postgresql+psycopg://journal_user:journal_password@localhost:5432/journal_ci
+          STORAGE_DIR: ./ci_storage_pg
         run: pytest -v
