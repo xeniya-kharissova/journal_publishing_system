@@ -10,15 +10,7 @@ def _escape_pdf_text(text: str) -> str:
     return text.replace("\\", "\\\\").replace("(", "\\(").replace(")", "\\)")
 
 
-def build_searchable_pdf(
-    text: str,
-    *,
-    title_metadata: str | None = None,
-    author_metadata: str | None = None,
-    creator_metadata: str | None = None,
-    wrap_width: int = 92,
-) -> bytes:
-    """Create a valid single-page searchable PDF preserving logical lines and optional metadata."""
+def _build_page_stream(text: str, *, wrap_width: int = 92) -> bytes:
     logical_lines: list[str] = []
     for raw_line in text.replace("\r\n", "\n").split("\n"):
         stripped = raw_line.strip()
@@ -44,22 +36,48 @@ def build_searchable_pdf(
         else:
             stream_lines.append(f"T* ({escaped}) Tj")
     stream_lines.append("ET")
-    stream_bytes = "\n".join(stream_lines).encode("latin-1", errors="replace")
+    return "\n".join(stream_lines).encode("latin-1", errors="replace")
+
+
+def build_multipage_searchable_pdf(
+    pages: list[str],
+    *,
+    title_metadata: str | None = None,
+    author_metadata: str | None = None,
+    creator_metadata: str | None = None,
+    wrap_width: int = 92,
+) -> bytes:
+    """Create a valid multi-page searchable PDF preserving logical lines per page."""
+    if not pages:
+        pages = [""]
+
+    # Object layout:
+    # 1: Catalog, 2: Pages, 3: Font
+    # For each page i (0-based): page_obj = 4 + 2*i, content_obj = 5 + 2*i
+    page_obj_nums = [4 + 2 * i for i in range(len(pages))]
+    kids_str = " ".join(f"{num} 0 R" for num in page_obj_nums)
 
     objects: list[bytes] = [
         b"1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n",
-        b"2 0 obj\n<< /Type /Pages /Kids [3 0 R] /Count 1 >>\nendobj\n",
-        (
-            b"3 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] "
-            b"/Resources << /Font << /F1 4 0 R >> >> /Contents 5 0 R >>\nendobj\n"
-        ),
-        b"4 0 obj\n<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>\nendobj\n",
-        (
-            f"5 0 obj\n<< /Length {len(stream_bytes)} >>\nstream\n".encode("ascii")
+        f"2 0 obj\n<< /Type /Pages /Kids [{kids_str}] /Count {len(pages)} >>\nendobj\n".encode("ascii"),
+        b"3 0 obj\n<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>\nendobj\n",
+    ]
+
+    for i, page_text in enumerate(pages):
+        page_num = 4 + 2 * i
+        content_num = 5 + 2 * i
+        stream_bytes = _build_page_stream(page_text, wrap_width=wrap_width)
+        objects.append(
+            (
+                f"{page_num} 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] "
+                f"/Resources << /Font << /F1 3 0 R >> >> /Contents {content_num} 0 R >>\nendobj\n"
+            ).encode("ascii")
+        )
+        objects.append(
+            f"{content_num} 0 obj\n<< /Length {len(stream_bytes)} >>\nstream\n".encode("ascii")
             + stream_bytes
             + b"\nendstream\nendobj\n"
-        ),
-    ]
+        )
 
     info_entries: list[str] = []
     if title_metadata is not None:
@@ -71,11 +89,12 @@ def build_searchable_pdf(
 
     info_ref = ""
     if info_entries:
+        info_num = len(objects) + 1
         joined = " ".join(info_entries)
         objects.append(
-            f"6 0 obj\n<< {joined} >>\nendobj\n".encode("latin-1", errors="replace")
+            f"{info_num} 0 obj\n<< {joined} >>\nendobj\n".encode("latin-1", errors="replace")
         )
-        info_ref = " /Info 6 0 R"
+        info_ref = f" /Info {info_num} 0 R"
 
     output = io.BytesIO()
     output.write(b"%PDF-1.4\n")
@@ -97,6 +116,24 @@ def build_searchable_pdf(
         ).encode("ascii")
     )
     return output.getvalue()
+
+
+def build_searchable_pdf(
+    text: str,
+    *,
+    title_metadata: str | None = None,
+    author_metadata: str | None = None,
+    creator_metadata: str | None = None,
+    wrap_width: int = 92,
+) -> bytes:
+    """Create a valid single-page searchable PDF preserving logical lines and optional metadata."""
+    return build_multipage_searchable_pdf(
+        [text],
+        title_metadata=title_metadata,
+        author_metadata=author_metadata,
+        creator_metadata=creator_metadata,
+        wrap_width=wrap_width,
+    )
 
 
 def build_blank_pdf() -> bytes:

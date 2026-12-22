@@ -5,7 +5,7 @@ from typing import Any
 
 from fastapi.testclient import TestClient
 
-from tests.pdf_helpers import build_searchable_pdf
+from tests.pdf_helpers import build_multipage_searchable_pdf, build_searchable_pdf
 
 _NORMAL_PROSE_A = (
     "Modern distributed systems require deterministic fault tolerance, reproducible "
@@ -397,5 +397,182 @@ def test_text_integrity_anomalies_flags_tortured_phrases_and_repetitive_blocks(
     assert clean_ti["severity"] == "info"
     assert clean_ti["details"]["tortured_phrases"] == []
     assert clean_ti["details"]["repetitive_blocks_detected"] is False
+
+
+def test_text_integrity_ignores_multipage_running_headers_footers_and_numeric_tables(
+    client: TestClient,
+    register_user: Callable[..., dict[str, Any]],
+    auth_headers_for: Callable[..., dict[str, str]],
+    admin_headers: dict[str, str],
+) -> None:
+    """Ticket 14g: realistic multi-page scholarly PDFs must not trigger false-positive warnings."""
+    journal, author, author_h, _ = _setup_journal_and_users(
+        client,
+        register_user,
+        auth_headers_for,
+        admin_headers,
+        slug="header-filter",
+    )
+
+    manuscript_title = "Empirical Evaluation of Distributed Consensus Protocols in Edge Clusters"
+    running_header_even = f"Smith et al. | {journal['title']} — Distributed Systems Track"
+    running_header_odd = "Empirical Evaluation of Distributed Consensus..."
+    standalone_author_header = "Patel, Chen & Novak | Annual Systems Track"
+    boilerplate_line = (
+        "Preprint | Open Access | Licensed under Creative Commons CC BY 4.0 | "
+        "ISSN 2049-8812 | DOI: 10.1234/jcsr.2026.0042"
+    )
+    download_footer = "Downloaded from https://journals.example.org/articles/consensus-2026 on 2026-06-15"
+
+    page_bodies = [
+        (
+            f"{manuscript_title}\n\n"
+            "Abstract\n"
+            "This study investigates deterministic consensus protocols for heterogeneous edge "
+            "environments and reports reproducible performance characteristics across six geographic "
+            "regions under controlled fault injection.\n\n"
+            "Keywords: distributed systems, consensus, reproducibility\n\n"
+            "1. Introduction\n"
+            f"{_NORMAL_PROSE_A}"
+        ),
+        (
+            "2. System Architecture and Protocol Design\n"
+            f"{_NORMAL_PROSE_B}\n\n"
+            "Each replica maintains an append-only write-ahead log backed by NVMe storage while "
+            "exchanging signed heartbeat digests over mutually authenticated transport channels."
+        ),
+        (
+            "3. Experimental Methodology\n"
+            "We deployed sixteen bare-metal servers across three metropolitan availability zones "
+            "and injected asymmetric packet loss, transient clock drift, and sudden leader crashes "
+            "while recording end-to-end commit latency distributions."
+        ),
+        (
+            "4. Quantitative Benchmark Results\n"
+            "Table 1 summarizes latency and throughput measurements across varying cluster sizes.\n"
+            "Cluster  Nodes  Batch  Median_ms  P99_ms  Throughput  Loss_pct\n"
+            "Config A  8  64  1.42  2.85  14200  0.01\n"
+            "Config A  16  64  1.65  3.12  26800  0.01\n"
+            "Config A  32  64  2.11  4.04  49100  0.02\n"
+            "Config A  64  64  2.89  5.48  88400  0.02\n"
+            "Config B  8  128  1.58  3.01  18900  0.01\n"
+            "Config B  16  128  1.84  3.45  34200  0.01\n"
+            "Config B  32  128  2.37  4.62  61500  0.02\n"
+            "Config B  64  128  3.15  6.10  104200  0.03\n"
+            "Config C  8  256  1.92  3.60  22400  0.01\n"
+            "Config C  16  256  2.24  4.18  41900  0.02\n"
+            "Config C  32  256  2.78  5.31  74800  0.02\n"
+            "Config C  64  256  3.64  7.02  121500  0.04\n"
+            "Config D  8  512  2.40  4.50  25100  0.02\n"
+            "Config D  16  512  2.75  5.12  46300  0.02\n"
+            "Config D  32  512  3.31  6.28  82100  0.03\n"
+            "Config D  64  512  4.18  8.15  132900  0.04"
+        ),
+        (
+            "5. Discussion and Limitations\n"
+            "Increasing batch sizes improves aggregate throughput at the expense of modest tail "
+            "latency growth, whereas quorum reconfiguration remains bounded below fifty milliseconds "
+            "even during sustained cross-region congestion."
+        ),
+        (
+            "6. Conclusion\n"
+            "Deterministic state machine replication remains practical for geo-distributed edge "
+            "clusters when transport batching and leader lease timers are tuned jointly.\n\n"
+            "References\n"
+            "[1] Lamport, L. (1998). The Part-Time Parliament. ACM TOCS.\n"
+            "[2] Ongaro, D., & Ousterhout, J. (2014). In Search of an Understandable Consensus Algorithm."
+        ),
+    ]
+
+    pages: list[str] = []
+    for idx, body in enumerate(page_bodies, start=1):
+        header = running_header_odd if idx % 2 == 1 else running_header_even
+        footer = f"© 2026 Open Science Consortium | Vol. 14, No. 2 | Page {idx}"
+        pages.append(
+            f"{header}\n"
+            f"{standalone_author_header}\n"
+            f"{boilerplate_line}\n\n"
+            f"{body}\n\n"
+            f"{footer}\n"
+            f"{download_footer}\n"
+        )
+
+    multipage_pdf = build_multipage_searchable_pdf(pages, title_metadata=manuscript_title)
+    _, report = _submit_and_get_report(
+        client,
+        journal_id=journal["id"],
+        author=author,
+        author_h=author_h,
+        title=manuscript_title,
+        pdf_bytes=multipage_pdf,
+    )
+    assert report["status"] == "passed"
+    ti_rule = {c["rule"]: c for c in report["checks"]}["text_integrity_anomalies"]
+    assert ti_rule["passed"] is True, ti_rule
+    assert ti_rule["severity"] == "info"
+    assert ti_rule["details"]["tortured_phrases"] == []
+    assert ti_rule["details"]["repetitive_blocks_detected"] is False
+    assert ti_rule["details"]["repeated_sentences"] == []
+
+    # Confirm genuine duplicated prose sentences (exact threshold = 4 occurrences right after a heading)
+    # in a multi-page PDF with headers STILL trigger warning
+    dup_sentence = (
+        "This duplicated empirical finding appears verbatim across multiple sections without justification."
+    )
+    pages_with_dup = list(pages)
+    pages_with_dup[2] = (
+        f"{running_header_odd}\n"
+        f"{standalone_author_header}\n"
+        f"{boilerplate_line}\n\n"
+        "3. Experimental Methodology\n"
+        + " ".join([dup_sentence] * 4)
+        + "\n\n"
+        f"© 2026 Open Science Consortium | Vol. 14, No. 2 | Page 3\n"
+        f"{download_footer}\n"
+    )
+    dup_pdf = build_multipage_searchable_pdf(pages_with_dup, title_metadata=manuscript_title)
+    _, dup_report = _submit_and_get_report(
+        client,
+        journal_id=journal["id"],
+        author=author,
+        author_h=author_h,
+        title=f"{manuscript_title} (Duplicated Prose)",
+        pdf_bytes=dup_pdf,
+    )
+    dup_ti = {c["rule"]: c for c in dup_report["checks"]}["text_integrity_anomalies"]
+    assert dup_ti["passed"] is False
+    assert dup_ti["severity"] == "warning"
+    assert dup_ti["details"]["repetitive_blocks_detected"] is True
+    assert len(dup_ti["details"]["repeated_sentences"]) >= 1
+
+    # Confirm pure low-entropy fabricated text in a multi-page PDF with headers STILL triggers warning
+    pages_with_low_entropy = list(pages)
+    pages_with_low_entropy[4] = (
+        f"{running_header_odd}\n"
+        f"{boilerplate_line}\n\n"
+        "5. Discussion and Limitations\n"
+        + " ".join(["latency throughput scaling metric"] * 22)
+        + "\n\n"
+        "© 2026 Open Science Consortium | Vol. 14, No. 2 | Page 5\n"
+        f"{download_footer}\n"
+    )
+    low_entropy_pdf = build_multipage_searchable_pdf(
+        pages_with_low_entropy,
+        title_metadata=manuscript_title,
+    )
+    _, low_entropy_report = _submit_and_get_report(
+        client,
+        journal_id=journal["id"],
+        author=author,
+        author_h=author_h,
+        title=f"{manuscript_title} (Low Entropy)",
+        pdf_bytes=low_entropy_pdf,
+    )
+    le_ti = {c["rule"]: c for c in low_entropy_report["checks"]}["text_integrity_anomalies"]
+    assert le_ti["passed"] is False
+    assert le_ti["severity"] == "warning"
+    assert le_ti["details"]["repetitive_blocks_detected"] is True
+
+
 
 
