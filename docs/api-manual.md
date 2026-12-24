@@ -14,7 +14,7 @@ A practical reference for **Frontend**, **QA**, and **Backend** teammates integr
 | Swagger UI | `http://127.0.0.1:8000/docs` |
 | OpenAPI Schema (JSON) | `http://127.0.0.1:8000/openapi.json` |
 
-All API routes are strictly additive under `/api/v1/...`. CORS is pre-configured for `http://localhost:3000`, `http://localhost:5173`, `http://127.0.0.1:3000`, and `http://127.0.0.1:5173` (configurable via `CORS_ORIGINS` in `.env`) and exposes `Content-Disposition` via `Access-Control-Expose-Headers` so cross-origin browser clients can read server-supplied PDF filenames.
+All **109 HTTP endpoints** consist of **107 versioned API routes** strictly additive under `/api/v1/...` plus the **2 root operational probes** (`GET /health` and `GET /ready`). CORS is pre-configured for `http://localhost:3000`, `http://localhost:5173`, `http://127.0.0.1:3000`, and `http://127.0.0.1:5173` (configurable via `CORS_ORIGINS` in `.env`) and exposes `Content-Disposition` via `Access-Control-Expose-Headers` so cross-origin browser clients can read server-supplied PDF filenames.
 
 ---
 
@@ -55,11 +55,11 @@ Every `4xx` and `5xx` response returns the same JSON envelope:
 
 | HTTP Status | Typical `code` | Meaning |
 | --- | --- | --- |
-| `400` | `bad_request`, `user_inactive`, `invalid_search_query`, `conflicting_queue_filters`, `invalid_reviewer`, `revised_version_required`, `manuscript_version_required`, `abstract_required_for_submission`, `invalid_email_template_event_type`, `invalid_password_reset_token`, `password_reset_token_already_used`, `password_reset_token_expired`, `invalid_email_verification_token`, `email_verification_token_already_used`, `email_verification_token_expired`, `issue_journal_mismatch`, `issue_required_for_publication` | Business precondition failed on input |
+| `400` | `bad_request`, `user_inactive`, `invalid_search_query`, `conflicting_queue_filters`, `invalid_reviewer`, `revised_version_required`, `manuscript_version_required`, `abstract_required_for_submission`, `invalid_email_template_event_type`, `invalid_password_reset_token`, `password_reset_token_already_used`, `password_reset_token_expired`, `invalid_email_verification_token`, `email_verification_token_already_used`, `email_verification_token_expired`, `issue_journal_mismatch`, `issue_required_for_publication`, `invalid_date_format`, `invalid_date_range` | Business precondition failed on input |
 | `401` | `unauthorized`, `invalid_credentials`, `invalid_token`, `token_expired`, `token_revoked` | Missing, expired, revoked, or invalid JWT |
-| `403` | `forbidden`, `account_deactivated`, `email_not_verified`, `journal_role_required`, `chief_editor_or_admin_required`, `chief_editor_required`, `quality_gate_override_forbidden`, `manuscript_access_forbidden`, `manuscript_version_access_forbidden`, `notification_access_forbidden`, `plagiarism_access_forbidden`, `technical_checks_access_forbidden`, `global_sweep_forbidden`, `sla_sweep_forbidden` | Authenticated user lacks required role, ownership, email verification (when `REQUIRE_EMAIL_VERIFICATION=true`), or round-scoped access (or is deactivated / recused due to Self-COI) |
-| `404` | `not_found`, `manuscript_not_found`, `manuscript_version_not_found`, `journal_not_found`, `notification_not_found`, `plagiarism_report_not_found`, `volume_not_found`, `issue_not_found`, `article_not_found` | Resource does not exist |
-| `409` | `conflict`, `invalid_status_transition`, `editor_conflict_of_interest`, `reviewer_conflict_of_interest`, `duplicate_review_invitation`, `invitation_not_cancellable`, `quality_gate_not_met`, `technical_check_failed`, `duplicate_volume_number`, `duplicate_issue_number`, `issue_has_published_articles`, `manuscript_not_in_production`, `duplicate_doi` | State conflict, duplicate, COI, or quality gate failure |
+| `403` | `forbidden`, `account_deactivated`, `email_not_verified`, `journal_role_required`, `chief_editor_or_admin_required`, `chief_editor_required`, `quality_gate_override_forbidden`, `manuscript_access_forbidden`, `manuscript_version_access_forbidden`, `notification_access_forbidden`, `plagiarism_access_forbidden`, `technical_checks_access_forbidden`, `reference_validation_access_forbidden`, `apc_invoice_access_forbidden`, `apc_payment_forbidden`, `apc_waiver_request_forbidden`, `apc_chief_editor_required`, `global_sweep_forbidden`, `sla_sweep_forbidden` | Authenticated user lacks required role, ownership, email verification (when `REQUIRE_EMAIL_VERIFICATION=true`), or round-scoped access (or is deactivated / recused due to Self-COI) |
+| `404` | `not_found`, `manuscript_not_found`, `manuscript_version_not_found`, `journal_not_found`, `notification_not_found`, `plagiarism_report_not_found`, `volume_not_found`, `issue_not_found`, `article_not_found`, `apc_invoice_not_found` | Resource does not exist |
+| `409` | `conflict`, `invalid_status_transition`, `editor_conflict_of_interest`, `reviewer_conflict_of_interest`, `duplicate_review_invitation`, `invitation_not_cancellable`, `quality_gate_not_met`, `technical_check_failed`, `duplicate_volume_number`, `duplicate_issue_number`, `issue_has_published_articles`, `manuscript_not_in_production`, `duplicate_doi`, `apc_invoice_already_exists`, `manuscript_not_eligible_for_invoice`, `invalid_invoice_transition`, `apc_receipt_unavailable`, `apc_payment_required` | State conflict, duplicate, COI, or quality gate failure |
 | `413` | `file_too_large` | Uploaded PDF exceeds `MAX_UPLOAD_SIZE_BYTES` (20 MB) |
 | `415` | `invalid_file_type` | Uploaded file is not `application/pdf` |
 | `422` | `validation_error`, `invalid_pdf_structure`, `unextractable_pdf_text`, `invalid_orcid` | Pydantic request schema validation failed, PDF Preflight Validation rejected a corrupted/image-only PDF, or an ORCID iD failed ISO 7064 checksum validation |
@@ -111,45 +111,49 @@ Collection endpoints accept `page` (1-based, default `1`) and `page_size` (`1..1
 | Endpoint Group | Public | Author (Owner) | Reviewer (Accepted) | Handling Editor (Assigned) | Chief Editor (Journal) | System Admin |
 | --- | :---: | :---: | :---: | :---: | :---: | :---: |
 | `GET /journals`, `GET /journals/{id}`, `POST /journals/recommend` | Yes | Yes | Yes | Yes | Yes | Yes |
-| `POST /auth/logout`, `POST /auth/password-reset/request`, `POST /auth/password-reset/confirm`, `POST /auth/email-verification/confirm` | Yes | Yes | Yes | Yes | Yes | Yes |
+| `POST /auth/{register,login,refresh,logout,password-reset/request,password-reset/confirm,email-verification/confirm}` | Yes | Yes | Yes | Yes | Yes | Yes |
 | `POST /auth/email-verification/resend` | No | Yes (own) | Yes (own) | Yes (own) | Yes (own) | Yes (own) |
 | `GET /users/me`, `PATCH /users/me`, `GET /users/me/journal-roles`, `GET /users/me/reviewer-stats` | No | Yes (own) | Yes (own) | Yes (own) | Yes (own) | Yes (own) |
 | `GET /users/search?q=...` | No | No | No | No | Yes (active journal) | Yes |
-| `POST/PATCH /journals`, `GET /admin/journals`, `GET/PATCH /admin/users` | No | No | No | No | No | Yes |
+| `POST /journals`, `PATCH /journals/{id}`, `GET /admin/journals`, `GET /admin/users`, `GET/PATCH /admin/users/{id}` | No | No | No | No | No | Yes |
 | `GET/PATCH /journals/{id}/workflow-config` | No | No | No | No | Yes | Yes |
 | `GET /journals/{id}/members`, `GET /journals/{id}/reviewer-stats` | No | No | No | Yes (same journal) | Yes | Yes |
-| `POST/DELETE /journals/{id}/members` | No | No | No | No | Yes | Yes |
+| `POST /journals/{id}/members`, `DELETE /journals/{id}/members/{membership_id}` | No | No | No | No | Yes | Yes |
 | `GET /journals/{id}/manuscripts` | No | No | No | Yes (assigned only) | Yes | Yes |
 | `POST /manuscripts/extract-metadata`, `GET /orcid/{orcid}` | No | Yes (any auth user) | Yes (any auth user) | Yes (any auth user) | Yes (any auth user) | Yes |
 | `GET /manuscripts`, `GET /manuscripts/me` | No | Yes (submitted & co-authored) | No | No | No | No |
-| `POST /manuscripts`, `PATCH /manuscripts/{id}`, `POST /submit`, `POST /withdraw`, `POST /resubmit` | No | Yes (submitter only; `403` for co-authors) | No | No | No | No |
-| `GET /manuscripts/{id}`, `GET /versions`, `GET /versions/{v}/download`, `GET /status-history` | No | Yes (submitter & registered co-authors) | Yes (masked if DA) | Yes | Yes | Yes |
+| `POST /manuscripts`, `PATCH /manuscripts/{id}`, `POST /manuscripts/{id}/{submit,withdraw,resubmit}` | No | Yes (submitter only; `403` for co-authors) | No | No | No | No |
+| `POST /manuscripts/{id}/versions` | No | Yes (submitter in `draft` / `revision_requested`) | No | Yes (assigned, `production` only) | Yes (non-COI, `production` only) | Yes (`production` only) |
+| `GET /manuscripts/{id}`, `GET /manuscripts/{id}/versions`, `GET /manuscripts/{id}/versions/{v}/download`, `GET /manuscripts/{id}/status-history` | No | Yes (submitter & registered co-authors) | Yes (masked if DA) | Yes | Yes | Yes |
 | `POST /manuscripts/{id}/assign-editor` | No | No | No | No | Yes | Yes |
-| `POST /desk-review`, `POST /desk-reject`, `POST /advance-to-review` | No | No | No | Yes | Yes | Yes |
+| `GET/POST /manuscripts/{id}/editor-invitations`, `POST /editor-invitations/{id}/cancel` | No | No | No | No | Yes (non-COI) | Yes |
+| `GET /editor-invitations/me`, `POST /editor-invitations/{id}/respond` | No | No | No | Invited editor (pending / own) | No | No |
+| `POST /manuscripts/{id}/{desk-review,desk-reject,advance-to-review}` | No | No | No | Yes | Yes | Yes |
 | `POST/GET /manuscripts/{id}/invitations` | No | No | No | Yes | Yes | Yes |
 | `POST /review-invitations/{id}/cancel` | No | No | No | Yes | Yes | Yes |
-| `GET /review-invitations`, `POST /accept`, `POST /decline`, `POST /review` | No | No | Invited reviewer only | No | No | No |
+| `GET /review-invitations`, `GET /review-invitations/{id}`, `POST /review-invitations/{id}/{accept,decline,review}` | No | No | Invited reviewer only | No | No | No |
 | `GET /manuscripts/{id}/reviews` | No | Masked (decided rounds only; submitter & registered co-authors) | Own review only | Full unmasked | Full unmasked | Full unmasked |
 | `POST /manuscripts/{id}/decisions` | No | No | No | Yes (no override) | Yes (+ override) | Yes (+ override) |
 | `GET /manuscripts/{id}/decisions` | No | Yes (submitter & registered co-authors) | No | Yes | Yes | Yes |
 | `GET /notifications`, `POST /notifications/{id}/read`, `POST /notifications/read-all` | No | Yes (own) | Yes (own) | Yes (own) | Yes (own) | Yes (own) |
 | `GET /admin/email-logs` | No | No | No | No | No | Yes |
-| `GET/PUT /journals/{id}/email-templates` | No | No | No | No | Yes | Yes |
+| `GET /journals/{id}/email-templates`, `PUT /journals/{id}/email-templates/{event_type}` | No | No | No | No | Yes | Yes |
 | `POST /manuscripts/{id}/versions/{v}/plagiarism-checks`, `GET /manuscripts/{id}/plagiarism-reports`, `GET /plagiarism-reports/{id}` | No | No | No | Yes (non-COI) | Yes (non-COI) | Yes |
+| `POST /manuscripts/{id}/versions/{v}/reference-checks`, `GET /manuscripts/{id}/reference-checks` | No | No | No | Yes (non-COI) | Yes (non-COI) | Yes |
 | `GET /manuscripts/{id}/technical-checks` | No | Yes | No | Yes (non-COI) | Yes (non-COI) | Yes |
 | `GET /manuscripts/{id}/recommended-editors` | No | No | No | No | Yes (non-COI) | Yes |
 | `GET /manuscripts/{id}/recommended-reviewers` | No | No | No | Yes (non-COI) | Yes (non-COI) | Yes |
 | `POST /admin/automation/run-sweep` | No | No | No | No | Yes (own `journal_id`) | Yes (global or `journal_id`) |
 | `GET /journals/{id}/workflow-delays` | No | No | No | Yes (assigned only) | Yes | Yes |
 | `GET /journals/{id}/analytics` | No | No | No | No | Yes | Yes |
-| `POST/PATCH /journals/{id}/volumes`, `POST /journals/{id}/volumes/{v}/issues`, `PATCH /journals/{id}/issues/{i}` | No | No | No | No | Yes | Yes |
+| `POST /journals/{id}/volumes`, `PATCH /journals/{id}/volumes/{v}`, `POST /journals/{id}/volumes/{v}/issues`, `PATCH /journals/{id}/issues/{i}` | No | No | No | No | Yes | Yes |
 | `GET /journals/{id}/volumes`, `GET /journals/{id}/volumes/{v}/issues` | No | No | No | Yes (same journal) | Yes | Yes |
 | `POST/PATCH /manuscripts/{id}/production`, `POST /manuscripts/{id}/publish` | No | No | No | Yes (assigned, non-COI; no APC override) | Yes (non-COI; + APC override) | Yes (+ APC override) |
 | `GET /manuscripts/{id}/apc-invoice`, `GET /apc-invoices/{id}`, `GET /apc-invoices/{id}/receipt` | No | Submitting author only | No | No | Yes (non-COI) | Yes |
 | `POST /apc-invoices/{id}/pay` | No | Submitting author only | No | No | Yes (non-COI) | Yes |
 | `POST /apc-invoices/{id}/waiver-request` | No | Submitting author only | No | No | No | No |
 | `POST /manuscripts/{id}/apc-invoice`, `GET /journals/{id}/apc-invoices`, `POST /apc-invoices/{id}/{waive,refund}` | No | No | No | No | Yes (non-COI) | Yes |
-| `GET /public/journals/{slug}/volumes`, `GET /public/journals/{slug}/issues/{id}`, `GET /public/articles`, `GET /public/articles/{id}`, `GET /public/articles/{id}/html`, `GET /public/articles/{id}/pdf` | Yes | Yes | Yes | Yes | Yes | Yes |
+| `GET /public/journals/{slug}/volumes`, `GET /public/journals/{slug}/issues/{id}`, `GET /public/articles`, `GET /public/articles/{id}`, `GET /public/articles/{id}/html`, `GET /public/articles/{id}/pdf`, `GET /public/articles/{id}/citation`, `GET /public/articles/{id}/citation/{format}`, `GET /indexing/articles` | Yes | Yes | Yes | Yes | Yes | Yes |
 
 ### Additional Integration Contracts (Sprint 2 P0)
 
@@ -238,7 +242,7 @@ Collection endpoints accept `page` (1-based, default `1`) and `page_size` (`1..1
     6. `double_anonymous_leak_check` (`error`, active when `anonymity_mode == "double_anonymous"`): checks PDF `/Author` and `/Creator` properties for author names/emails, checks exact author/co-author emails anywhere in `extracted_text`, and checks full names (`First Last`) or word-boundary surnames strictly within the leading header zone (first `1500` characters, truncated before `References`) to avoid false positives on citations or body terms.
     7. `methodology_and_reproducibility` (`info`, always `passed=true`, 14d): advisory scan for explicit `Methods` / `Methodology` / `Materials and Methods` headings, `Data Availability` / `Code Availability` statements, and recognized open-research repository links (`github`, `zenodo`, `osf`, `figshare`, `dryad`), never failing clean manuscripts that omit optional statements.
     8. `statistical_sanity` (`info` when clean, `warning` + `passed=false` when flagged, 14d): scans extracted text for mathematically impossible p-values (`p > 1.0` or `p < 0`, e.g., `p = 1.45`, `p = -0.02`) and records flagged values for human editor/reviewer inspection while leaving valid p-values (`p = 0.03`, `p < 0.001`), page citations (`p. 145`), and integer math variables clean.
-    9. `text_integrity_anomalies` (`info` when clean, `warning` + `passed=false` when flagged, 14d): detects known scholarly "tortured phrases" (e.g., `"counterfeit consciousness"`, `"bosom peril"`, `"flag to clamor ratio"`, `"colossal information"`, `"profound neural"`, `"arbitrary woodland"`) and severely repetitive / low-entropy fabricated text blocks for human-in-the-loop review without false positives on normal academic prose.
+    9. `text_integrity_anomalies` (`info` when clean, `warning` + `passed=false` when flagged, 14d + 14g): detects known scholarly "tortured phrases" (e.g., `"counterfeit consciousness"`, `"bosom peril"`, `"flag to clamor ratio"`, `"colossal information"`, `"profound neural"`, `"arbitrary woodland"`) and severely repetitive / low-entropy fabricated text blocks for human-in-the-loop review. Before repetition and sliding-window entropy analysis, filters out recurring PDF running headers/footers, publisher/journal boilerplate (copyright, ISSN, DOI, license notices, page numbers), and numeric table rows (while keeping standalone section headings separated as paragraphs) so multi-page academic PDFs avoid false positives while genuine fabricated repetition is still flagged.
     10. `prior_rejected_resubmission` (`info` when clean, `warning` + `passed=false` when flagged, 14e): compares the submitted manuscript against previously `rejected` manuscripts strictly within the **same journal** (`>= 30.0%` similarity) and surfaces a non-blocking warning referencing `prior_rejected_manuscript_id` without ever querying or leaking cross-journal unpublished manuscripts.
   - Visible to the submitting author, assigned Handling Editor, non-COI Chief Editor, and System Admin (`403 technical_checks_access_forbidden` to others).
   - **Pre-Review Quality Gate (`require_technical_check_pass`):** Configurable via `GET/PATCH /api/v1/journals/{journal_id}/workflow-config` (default `false`). When enabled (`true`), `POST /api/v1/manuscripts/{id}/advance-to-review` blocks with `409 Conflict` (`code: "technical_check_failed"`) unless the latest version's technical check passed or a non-COI Chief Editor / System Admin supplies an audited `override_reason` (`403 quality_gate_override_forbidden` for Handling Editors).
