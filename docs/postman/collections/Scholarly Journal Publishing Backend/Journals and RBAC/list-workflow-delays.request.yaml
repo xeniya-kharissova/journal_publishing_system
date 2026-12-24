@@ -1,0 +1,13 @@
+$kind: http-request
+name: Monitor SLA workflow delays
+description: 'Inspect active SLA warnings and overdue bottlenecks across desk review, peer review, decisions, revisions, and editor invitations (Chief Editor, Handling Editor, or System Admin).'
+order: 13000
+method: GET
+url: '{{baseUrl}}/api/v1/journals/{{journal_id}}/workflow-delays'
+pathVariables:
+  - key: journal_id
+    value: '{{journal_id}}'
+queryParams:
+  - key: severity
+    value: ''
+    disabled: true

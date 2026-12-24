@@ -1,0 +1,11 @@
+$kind: http-request
+name: View published article bibliographic metadata (public)
+description: 'Public endpoint returning full bibliographic metadata, DOI, co-authors, and view/download metrics for a published article (increments view count).'
+order: 4000
+method: GET
+url: '{{baseUrl}}/api/v1/public/articles/{{manuscript_id}}'
+auth:
+  type: noauth
+pathVariables:
+  - key: manuscript_id
+    value: '{{manuscript_id}}'

@@ -1,0 +1,9 @@
+$kind: http-request
+name: Cancel a review invitation
+description: 'Cancel a pending or unreviewed accepted review invitation (assigned Handling Editor, Chief Editor, or System Admin).'
+order: 7500
+method: POST
+url: '{{baseUrl}}/api/v1/review-invitations/{{invitation_id}}/cancel'
+pathVariables:
+  - key: invitation_id
+    value: '{{invitation_id}}'

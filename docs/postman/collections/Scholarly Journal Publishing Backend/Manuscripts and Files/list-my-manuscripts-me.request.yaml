@@ -1,0 +1,17 @@
+$kind: http-request
+name: List authenticated author's submissions (/me alias)
+description: 'Alias of GET /api/v1/manuscripts returning paginated submissions created by or co-authored by the authenticated user.'
+order: 2500
+method: GET
+url: '{{baseUrl}}/api/v1/manuscripts/me?page=1&page_size=20'
+queryParams:
+  - key: page
+    value: '1'
+  - key: page_size
+    value: '20'
+  - key: journal_id
+    value: ''
+    disabled: true
+  - key: status
+    value: ''
+    disabled: true

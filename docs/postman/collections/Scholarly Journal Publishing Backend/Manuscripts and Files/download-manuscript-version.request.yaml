@@ -1,10 +1,11 @@
 $kind: http-request
-name: Download a specific manuscript version PDF
+name: Download a manuscript version PDF
+description: 'Stream a specific manuscript version PDF to authorized stakeholders.'
 order: 7000
 method: GET
 url: '{{baseUrl}}/api/v1/manuscripts/{{manuscript_id}}/versions/{{version_number}}/download'
 pathVariables:
   - key: manuscript_id
-    value: '1'
+    value: '{{manuscript_id}}'
   - key: version_number
-    value: '1'
+    value: '{{version_number}}'

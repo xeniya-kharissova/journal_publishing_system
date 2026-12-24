@@ -1,0 +1,17 @@
+$kind: http-request
+name: Issue simulated APC refund
+description: 'Issue a deterministic simulated refund for a paid APC invoice (Chief Editor or System Admin).'
+order: 9000
+method: POST
+url: '{{baseUrl}}/api/v1/apc-invoices/{{invoice_id}}/refund'
+pathVariables:
+  - key: invoice_id
+    value: '{{invoice_id}}'
+headers:
+  Content-Type: application/json
+body:
+  type: json
+  content: |-
+    {
+      "refund_reason": "Duplicate institutional billing adjustment."
+    }

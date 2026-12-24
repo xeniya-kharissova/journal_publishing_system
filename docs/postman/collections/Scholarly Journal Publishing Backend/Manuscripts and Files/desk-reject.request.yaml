@@ -1,16 +1,17 @@
 $kind: http-request
-name: Desk-reject a manuscript with a documented rationale
+name: Desk-reject a manuscript with rationale
+description: 'Transition a manuscript in desk_review to rejected with a required documented rationale.'
 order: 13000
 method: POST
 url: '{{baseUrl}}/api/v1/manuscripts/{{manuscript_id}}/desk-reject'
 pathVariables:
   - key: manuscript_id
-    value: '1'
+    value: '{{manuscript_id}}'
 headers:
   Content-Type: application/json
 body:
   type: json
   content: |-
     {
-      "rationale": "The manuscript is out of scope for this journal."
+      "rationale": "Submission falls outside the journal's scope and lacks empirical validation."
     }

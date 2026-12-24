@@ -1,5 +1,6 @@
 $kind: http-request
-name: Create a new journal (System Admin only)
+name: Create a new journal (System Admin)
+description: 'Create a new scholarly journal with default workflow policies and optional APC configuration (System Admin only).'
 order: 2000
 method: POST
 url: '{{baseUrl}}/api/v1/journals'
@@ -9,14 +10,29 @@ body:
   type: json
   content: |-
     {
-      "title": "Journal of Example Science",
-      "slug": "journal-of-example-science",
-      "issn": "1234-5678",
-      "description": "A journal for example science research.",
-      "scope_keywords": ["example", "science"],
-      "publisher_name": "Example Publisher",
+      "title": "Journal of Applied Computing",
+      "slug": "journal-of-applied-computing",
+      "issn": "2999-4120",
+      "description": "Peer-reviewed open-access journal covering distributed systems, AI engineering, and formal verification.",
+      "scope_keywords": [
+        "distributed systems",
+        "software engineering",
+        "machine learning"
+      ],
+      "publisher_name": "Open Scholarly Press",
       "doi_prefix": "10.9999",
-      "apc_enabled": false,
-      "apc_amount_cents": 0,
+      "apc_enabled": true,
+      "apc_amount_cents": 150000,
       "apc_currency": "USD"
     }
+scripts:
+  - type: afterResponse
+    language: text/javascript
+    code: |-
+      if (pm.response.code >= 200 && pm.response.code < 300) {
+        const json = pm.response.json();
+        if (json && json.id !== undefined) {
+          pm.collectionVariables.set("journal_id", String(json.id));
+          pm.environment.set("journal_id", String(json.id));
+        }
+      }

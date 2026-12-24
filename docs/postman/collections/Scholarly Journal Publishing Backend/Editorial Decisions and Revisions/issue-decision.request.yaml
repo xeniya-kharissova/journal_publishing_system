@@ -1,18 +1,19 @@
 $kind: http-request
 name: Issue a formal editorial decision
+description: 'Record accept, minor_revision, major_revision, or reject for the current review round with min_reviewers quality-gate enforcement.'
 order: 1000
 method: POST
 url: '{{baseUrl}}/api/v1/manuscripts/{{manuscript_id}}/decisions'
 pathVariables:
   - key: manuscript_id
-    value: '1'
+    value: '{{manuscript_id}}'
 headers:
   Content-Type: application/json
 body:
   type: json
   content: |-
     {
-      "decision": "minor_revision",
-      "decision_letter": "Dear Author, after careful review we request minor revisions.",
+      "decision": "accept",
+      "decision_letter": "We are pleased to accept your manuscript for publication following peer review.",
       "override_reason": null
     }

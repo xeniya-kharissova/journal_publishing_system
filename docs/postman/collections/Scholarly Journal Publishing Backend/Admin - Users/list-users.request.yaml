@@ -1,5 +1,6 @@
 $kind: http-request
-name: List all users (paginated)
+name: List all users (System Admin)
+description: 'Return a paginated directory of all platform users (System Admin only).'
 order: 1000
 method: GET
 url: '{{baseUrl}}/api/v1/admin/users?page=1&page_size=20'
@@ -9,7 +10,7 @@ queryParams:
   - key: page_size
     value: '20'
   - key: is_active
-    value: ''
+    value: 'true'
     disabled: true
   - key: search
     value: ''

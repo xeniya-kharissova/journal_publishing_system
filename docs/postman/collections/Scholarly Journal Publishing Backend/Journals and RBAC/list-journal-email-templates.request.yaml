@@ -1,0 +1,9 @@
+$kind: http-request
+name: List effective journal email templates
+description: 'Return all 17 workflow email templates for the journal, combining per-journal overrides with platform defaults (Chief Editor or System Admin).'
+order: 11000
+method: GET
+url: '{{baseUrl}}/api/v1/journals/{{journal_id}}/email-templates'
+pathVariables:
+  - key: journal_id
+    value: '{{journal_id}}'

@@ -6,6 +6,60 @@ variables:
     value: 'http://127.0.0.1:8000'
   - key: accessToken
     value: ''
+  - key: refreshToken
+    value: ''
+  - key: demo_password
+    value: 'DemoPassword123!'
+  - key: admin_email
+    value: 'admin@journal-platform.org'
+  - key: chief_email
+    value: 'chief.cs@journal-platform.org'
+  - key: editor_email
+    value: 'editor.cs@journal-platform.org'
+  - key: reviewer_email
+    value: 'reviewer1@uni-alpha.edu'
+  - key: author_email
+    value: 'author1@uni-delta.edu'
+  - key: journal_id
+    value: '1'
+  - key: journal_slug
+    value: 'jcs-research'
+  - key: manuscript_id
+    value: '1'
+  - key: version_number
+    value: '1'
+  - key: user_id
+    value: '1'
+  - key: membership_id
+    value: '1'
+  - key: editor_id
+    value: '4'
+  - key: reviewer_id
+    value: '7'
+  - key: invitation_id
+    value: '1'
+  - key: editor_invitation_id
+    value: '1'
+  - key: volume_id
+    value: '1'
+  - key: issue_id
+    value: '1'
+  - key: invoice_id
+    value: '1'
+  - key: report_id
+    value: '1'
+  - key: notification_id
+    value: '1'
+  - key: event_type
+    value: 'manuscript_submitted'
+  - key: orcid
+    value: '0000-0002-1825-0097'
+  - key: citation_format
+    value: 'bibtex'
+  - key: reset_token
+    value: 'replace-with-reset-token-from-email-logs'
+  - key: verification_token
+    value: 'replace-with-verification-token-from-email-logs'
 auth:
   type: bearer
   credentials:

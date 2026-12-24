@@ -1,0 +1,9 @@
+$kind: http-request
+name: Retrieve APC payment receipt
+description: 'Retrieve the structured payment receipt for a paid APC invoice.'
+order: 6000
+method: GET
+url: '{{baseUrl}}/api/v1/apc-invoices/{{invoice_id}}/receipt'
+pathVariables:
+  - key: invoice_id
+    value: '{{invoice_id}}'

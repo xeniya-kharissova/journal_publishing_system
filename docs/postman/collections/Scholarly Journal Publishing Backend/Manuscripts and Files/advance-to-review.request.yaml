@@ -1,16 +1,18 @@
 $kind: http-request
-name: Advance manuscript to peer review
+name: Advance manuscript to peer review (under_review)
+description: 'Advance a manuscript into under_review and initialize review round 1. Chief Editors and System Admins may pass override_reason when bypassing technical/plagiarism gates.'
 order: 14000
 method: POST
 url: '{{baseUrl}}/api/v1/manuscripts/{{manuscript_id}}/advance-to-review'
 pathVariables:
   - key: manuscript_id
-    value: '1'
+    value: '{{manuscript_id}}'
 headers:
   Content-Type: application/json
 body:
   type: json
   content: |-
     {
-      "note": "Advancing to peer review."
+      "note": "Passed desk screening; advancing to external peer review.",
+      "override_reason": null
     }

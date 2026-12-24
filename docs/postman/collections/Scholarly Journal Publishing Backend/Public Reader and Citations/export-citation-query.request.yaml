@@ -1,0 +1,14 @@
+$kind: http-request
+name: Export citation via format query parameter (public)
+description: 'Export citation metadata for a published article using ?format=bibtex|ris|csl-json.'
+order: 7000
+method: GET
+url: '{{baseUrl}}/api/v1/public/articles/{{manuscript_id}}/citation?format=bibtex'
+auth:
+  type: noauth
+pathVariables:
+  - key: manuscript_id
+    value: '{{manuscript_id}}'
+queryParams:
+  - key: format
+    value: 'bibtex'

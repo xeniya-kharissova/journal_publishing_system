@@ -1,0 +1,17 @@
+$kind: http-request
+name: List all APC invoices for a journal
+description: 'List paginated APC invoices across a journal with optional status filtering (Chief Editor or System Admin).'
+order: 3000
+method: GET
+url: '{{baseUrl}}/api/v1/journals/{{journal_id}}/apc-invoices?page=1&page_size=20'
+pathVariables:
+  - key: journal_id
+    value: '{{journal_id}}'
+queryParams:
+  - key: status
+    value: ''
+    disabled: true
+  - key: page
+    value: '1'
+  - key: page_size
+    value: '20'

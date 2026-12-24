@@ -1,0 +1,32 @@
+$kind: http-request
+name: Create an Issue within a Volume
+description: 'Create a new Issue within a Volume (Chief Editor or System Admin). Automatically saves issue_id.'
+order: 4000
+method: POST
+url: '{{baseUrl}}/api/v1/journals/{{journal_id}}/volumes/{{volume_id}}/issues'
+pathVariables:
+  - key: journal_id
+    value: '{{journal_id}}'
+  - key: volume_id
+    value: '{{volume_id}}'
+headers:
+  Content-Type: application/json
+body:
+  type: json
+  content: |-
+    {
+      "number": 1,
+      "title": "Issue 1: Distributed Systems & AI",
+      "status": "draft"
+    }
+scripts:
+  - type: afterResponse
+    language: text/javascript
+    code: |-
+      if (pm.response.code >= 200 && pm.response.code < 300) {
+        const json = pm.response.json();
+        if (json && json.id !== undefined) {
+          pm.collectionVariables.set("issue_id", String(json.id));
+          pm.environment.set("issue_id", String(json.id));
+        }
+      }

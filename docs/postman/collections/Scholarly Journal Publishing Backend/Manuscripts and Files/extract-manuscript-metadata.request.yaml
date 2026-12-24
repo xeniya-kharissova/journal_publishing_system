@@ -1,0 +1,13 @@
+$kind: http-request
+name: Extract bibliographic metadata from PDF
+description: 'Statelessly validate an uploaded PDF and extract candidate title, abstract, keywords, word count, page count, and technical validation findings to pre-fill the submission form.'
+order: 2800
+method: POST
+url: '{{baseUrl}}/api/v1/manuscripts/extract-metadata'
+body:
+  type: formdata
+  content:
+    - key: file
+      type: file
+      src: ''
+      description: 'Manuscript PDF file to analyze.'

@@ -1,0 +1,13 @@
+$kind: http-request
+name: Recommend ranked Handling Editors
+description: 'Return TF-IDF + workload + conflict-of-interest ranked Handling Editor candidates for a manuscript (Chief Editor or System Admin).'
+order: 16000
+method: GET
+url: '{{baseUrl}}/api/v1/manuscripts/{{manuscript_id}}/recommended-editors'
+pathVariables:
+  - key: manuscript_id
+    value: '{{manuscript_id}}'
+queryParams:
+  - key: include_conflicted
+    value: 'false'
+    disabled: true

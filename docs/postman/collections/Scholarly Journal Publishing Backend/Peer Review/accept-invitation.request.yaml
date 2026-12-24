@@ -1,8 +1,9 @@
 $kind: http-request
 name: Accept a pending review invitation
+description: 'Accept a pending peer-review invitation (invited reviewer only).'
 order: 6000
 method: POST
 url: '{{baseUrl}}/api/v1/review-invitations/{{invitation_id}}/accept'
 pathVariables:
   - key: invitation_id
-    value: '1'
+    value: '{{invitation_id}}'

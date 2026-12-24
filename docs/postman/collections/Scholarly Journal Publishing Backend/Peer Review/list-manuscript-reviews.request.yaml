@@ -1,11 +1,12 @@
 $kind: http-request
-name: List reviews for a manuscript
+name: List reviews for a manuscript (anonymity-enforced)
+description: 'Return peer reviews with strict server-side masking based on journal anonymity_mode and caller role.'
 order: 3000
 method: GET
 url: '{{baseUrl}}/api/v1/manuscripts/{{manuscript_id}}/reviews'
 pathVariables:
   - key: manuscript_id
-    value: '1'
+    value: '{{manuscript_id}}'
 queryParams:
   - key: review_round
     value: ''

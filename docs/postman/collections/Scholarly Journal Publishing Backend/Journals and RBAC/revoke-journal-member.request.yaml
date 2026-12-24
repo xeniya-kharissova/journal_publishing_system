@@ -1,10 +1,11 @@
 $kind: http-request
 name: Revoke a per-journal role
+description: 'Revoke an existing per-journal role membership (Chief Editor or System Admin).'
 order: 9000
 method: DELETE
 url: '{{baseUrl}}/api/v1/journals/{{journal_id}}/members/{{membership_id}}'
 pathVariables:
   - key: journal_id
-    value: '1'
+    value: '{{journal_id}}'
   - key: membership_id
-    value: '1'
+    value: '{{membership_id}}'

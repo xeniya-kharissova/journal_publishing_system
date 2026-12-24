@@ -1,0 +1,13 @@
+$kind: http-request
+name: Recommend ranked Reviewers
+description: 'Return TF-IDF + workload + COI-screened Reviewer candidates for a manuscript (Handling Editor, Chief Editor, or System Admin).'
+order: 17000
+method: GET
+url: '{{baseUrl}}/api/v1/manuscripts/{{manuscript_id}}/recommended-reviewers'
+pathVariables:
+  - key: manuscript_id
+    value: '{{manuscript_id}}'
+queryParams:
+  - key: include_conflicted
+    value: 'false'
+    disabled: true

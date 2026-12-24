@@ -1,5 +1,6 @@
 $kind: http-request
-name: "List the authenticated author's submissions"
+name: List authenticated author's submissions
+description: 'Return a paginated list of submissions created by or co-authored by the authenticated user.'
 order: 2000
 method: GET
 url: '{{baseUrl}}/api/v1/manuscripts?page=1&page_size=20'

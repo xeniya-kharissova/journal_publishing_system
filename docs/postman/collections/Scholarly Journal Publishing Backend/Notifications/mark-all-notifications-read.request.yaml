@@ -1,0 +1,6 @@
+$kind: http-request
+name: Mark all unread notifications as read
+description: 'Mark every unread in-app notification for the authenticated user as read.'
+order: 2000
+method: POST
+url: '{{baseUrl}}/api/v1/notifications/read-all'

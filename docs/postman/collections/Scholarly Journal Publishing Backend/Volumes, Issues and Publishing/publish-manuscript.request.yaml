@@ -1,0 +1,20 @@
+$kind: http-request
+name: Publish manuscript and mint unique DOI
+description: 'Publish a manuscript from production, mint a unique deterministic DOI under the journal''s doi_prefix, and enforce APC settlement (or audited Chief Editor override).'
+order: 9000
+method: POST
+url: '{{baseUrl}}/api/v1/manuscripts/{{manuscript_id}}/publish'
+pathVariables:
+  - key: manuscript_id
+    value: '{{manuscript_id}}'
+headers:
+  Content-Type: application/json
+body:
+  type: json
+  content: |-
+    {
+      "note": "Final proofs approved; publishing open-access article.",
+      "issue_id": {{issue_id}},
+      "page_range": "19-36",
+      "override_reason": null
+    }

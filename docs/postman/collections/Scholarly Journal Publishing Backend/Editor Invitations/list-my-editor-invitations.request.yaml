@@ -1,0 +1,14 @@
+$kind: http-request
+name: List authenticated Handling Editor's invitations
+description: 'Return paginated Handling Editor invitations addressed to the current user along with read-only manuscript previews.'
+order: 1000
+method: GET
+url: '{{baseUrl}}/api/v1/editor-invitations/me?page=1&page_size=20'
+queryParams:
+  - key: page
+    value: '1'
+  - key: page_size
+    value: '20'
+  - key: status
+    value: ''
+    disabled: true

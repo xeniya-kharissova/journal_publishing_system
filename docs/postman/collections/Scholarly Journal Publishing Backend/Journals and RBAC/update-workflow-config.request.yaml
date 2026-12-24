@@ -1,11 +1,12 @@
 $kind: http-request
 name: Update journal workflow configuration
+description: 'Update anonymity mode, minimum reviewers, technical/plagiarism gates, automation toggles, and SLA deadlines (Chief Editor or System Admin).'
 order: 6000
 method: PATCH
 url: '{{baseUrl}}/api/v1/journals/{{journal_id}}/workflow-config'
 pathVariables:
   - key: journal_id
-    value: '1'
+    value: '{{journal_id}}'
 headers:
   Content-Type: application/json
 body:
@@ -16,8 +17,14 @@ body:
       "min_reviewers": 2,
       "require_desk_review": true,
       "require_plagiarism_check": false,
+      "require_technical_check_pass": false,
+      "auto_assign_editor": false,
+      "auto_invite_reviewers": false,
+      "auto_run_plagiarism_on_submit": false,
+      "editor_invitation_sla_days": 5,
+      "reviewer_invitation_response_days": 7,
       "desk_review_sla_days": 7,
-      "review_sla_days": 30,
+      "review_sla_days": 21,
       "decision_sla_days": 14,
-      "revision_sla_days": 60
+      "revision_sla_days": 30
     }

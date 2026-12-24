@@ -1,0 +1,18 @@
+$kind: http-request
+name: Update production issue and page range
+description: 'Assign or update target Issue ID and page range for a manuscript currently in production.'
+order: 8000
+method: PATCH
+url: '{{baseUrl}}/api/v1/manuscripts/{{manuscript_id}}/production'
+pathVariables:
+  - key: manuscript_id
+    value: '{{manuscript_id}}'
+headers:
+  Content-Type: application/json
+body:
+  type: json
+  content: |-
+    {
+      "issue_id": {{issue_id}},
+      "page_range": "19-36"
+    }

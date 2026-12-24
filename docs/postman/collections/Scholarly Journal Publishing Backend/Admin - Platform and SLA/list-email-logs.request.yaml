@@ -1,0 +1,17 @@
+$kind: http-request
+name: List outgoing email delivery audit logs (System Admin)
+description: 'Inspect outgoing notification, verification, and password-reset email logs persisted by the EmailAdapter (System Admin only).'
+order: 2000
+method: GET
+url: '{{baseUrl}}/api/v1/admin/email-logs?page=1&page_size=20'
+queryParams:
+  - key: page
+    value: '1'
+  - key: page_size
+    value: '20'
+  - key: status
+    value: 'logged'
+    disabled: true
+  - key: recipient_email
+    value: ''
+    disabled: true

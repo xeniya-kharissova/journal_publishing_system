@@ -1,0 +1,11 @@
+$kind: http-request
+name: Run citation and reference validation on a version
+description: 'Parse bibliography references, validate DOI syntax, and detect missing or uncited in-text citations for a manuscript version.'
+order: 1000
+method: POST
+url: '{{baseUrl}}/api/v1/manuscripts/{{manuscript_id}}/versions/{{version_number}}/reference-checks'
+pathVariables:
+  - key: manuscript_id
+    value: '{{manuscript_id}}'
+  - key: version_number
+    value: '{{version_number}}'

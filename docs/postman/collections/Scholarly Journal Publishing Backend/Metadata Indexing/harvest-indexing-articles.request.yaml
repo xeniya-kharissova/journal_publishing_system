@@ -1,0 +1,22 @@
+$kind: http-request
+name: Harvest published article metadata feed (public)
+description: 'Public OAI-PMH / Crossref-style JSON harvesting feed of published articles with journal and date-range filters.'
+order: 1000
+method: GET
+url: '{{baseUrl}}/api/v1/indexing/articles?page=1&page_size=20'
+auth:
+  type: noauth
+queryParams:
+  - key: journal_slug
+    value: ''
+    disabled: true
+  - key: from_date
+    value: ''
+    disabled: true
+  - key: until_date
+    value: ''
+    disabled: true
+  - key: page
+    value: '1'
+  - key: page_size
+    value: '20'

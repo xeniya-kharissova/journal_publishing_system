@@ -1,5 +1,6 @@
 $kind: http-request
-name: "List the authenticated reviewer's own review invitations"
+name: List authenticated reviewer's own invitations
+description: 'Return paginated peer-review invitations addressed to the currently authenticated reviewer.'
 order: 4000
 method: GET
 url: '{{baseUrl}}/api/v1/review-invitations?page=1&page_size=20'

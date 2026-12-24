@@ -1,5 +1,6 @@
 $kind: http-request
 name: Create a new manuscript draft
+description: 'Create a manuscript draft with ordered co-authors in an active journal. Automatically saves manuscript_id.'
 order: 1000
 method: POST
 url: '{{baseUrl}}/api/v1/manuscripts'
@@ -9,17 +10,40 @@ body:
   type: json
   content: |-
     {
-      "journal_id": 1,
-      "title": "A Study on Example Science",
-      "abstract": "This paper investigates example science phenomena.",
-      "keywords": ["example", "science", "research"],
+      "journal_id": {{journal_id}},
+      "title": "Reproducible Benchmarks for Distributed Consensus in Edge Networks",
+      "abstract": "This study presents a deterministic benchmark suite for evaluating consensus latency and fault tolerance in distributed edge networks.",
+      "keywords": [
+        "distributed systems",
+        "consensus",
+        "reproducibility",
+        "benchmarks"
+      ],
       "subject_area": "Computer Science",
       "co_authors": [
         {
-          "full_name": "Jane Smith",
-          "email": "jane@example.com",
-          "affiliation": "MIT",
+          "full_name": "Dr. Hannah Brooks",
+          "email": "author1@uni-delta.edu",
+          "affiliation": "University of Delta",
+          "orcid": "0000-0002-1825-0097",
           "is_corresponding": true
+        },
+        {
+          "full_name": "Dr. Alex Rivera",
+          "email": "alex.rivera@uni-example.edu",
+          "affiliation": "Example Institute of Technology",
+          "is_corresponding": false
         }
       ]
     }
+scripts:
+  - type: afterResponse
+    language: text/javascript
+    code: |-
+      if (pm.response.code >= 200 && pm.response.code < 300) {
+        const json = pm.response.json();
+        if (json && json.id !== undefined) {
+          pm.collectionVariables.set("manuscript_id", String(json.id));
+          pm.environment.set("manuscript_id", String(json.id));
+        }
+      }

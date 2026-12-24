@@ -1,0 +1,10 @@
+$kind: http-request
+name: Trigger SLA automation sweep
+description: 'Trigger an idempotent SLA automation sweep to expire overdue invitations, trigger editor/reviewer fallbacks, and send SLA reminders (System Admin or Journal Chief Editor).'
+order: 3000
+method: POST
+url: '{{baseUrl}}/api/v1/admin/automation/run-sweep'
+queryParams:
+  - key: journal_id
+    value: '{{journal_id}}'
+    disabled: true

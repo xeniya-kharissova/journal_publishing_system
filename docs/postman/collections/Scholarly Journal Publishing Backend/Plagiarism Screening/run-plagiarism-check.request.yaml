@@ -1,0 +1,22 @@
+$kind: http-request
+name: Run plagiarism screening check on a version
+description: 'Run local text-integrity and cross-manuscript similarity screening on a specific manuscript PDF version. Automatically saves report_id.'
+order: 1000
+method: POST
+url: '{{baseUrl}}/api/v1/manuscripts/{{manuscript_id}}/versions/{{version_number}}/plagiarism-checks'
+pathVariables:
+  - key: manuscript_id
+    value: '{{manuscript_id}}'
+  - key: version_number
+    value: '{{version_number}}'
+scripts:
+  - type: afterResponse
+    language: text/javascript
+    code: |-
+      if (pm.response.code >= 200 && pm.response.code < 300) {
+        const json = pm.response.json();
+        if (json && json.id !== undefined) {
+          pm.collectionVariables.set("report_id", String(json.id));
+          pm.environment.set("report_id", String(json.id));
+        }
+      }

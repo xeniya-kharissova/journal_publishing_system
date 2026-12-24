@@ -1,0 +1,4058 @@
+{
+  "info": {
+    "_postman_id": "5ba52a06-b2bf-5bab-a8fb-3d66d28d6c9c",
+    "name": "Scholarly Journal Publishing Backend",
+    "description": "Complete REST API collection for the Integrated Scholarly Journal Publishing and Peer-Review Management System (Sprints 1-4, 100% live OpenAPI coverage). Import alongside environments/local-dev.postman_environment.json. Seeded demo accounts share password DemoPassword123!.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "auth": {
+    "type": "bearer",
+    "bearer": [
+      {
+        "key": "token",
+        "value": "{{accessToken}}",
+        "type": "string"
+      }
+    ]
+  },
+  "variable": [
+    {
+      "key": "baseUrl",
+      "value": "http://127.0.0.1:8000",
+      "type": "string"
+    },
+    {
+      "key": "accessToken",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "refreshToken",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "demo_password",
+      "value": "DemoPassword123!",
+      "type": "string"
+    },
+    {
+      "key": "admin_email",
+      "value": "admin@journal-platform.org",
+      "type": "string"
+    },
+    {
+      "key": "chief_email",
+      "value": "chief.cs@journal-platform.org",
+      "type": "string"
+    },
+    {
+      "key": "editor_email",
+      "value": "editor.cs@journal-platform.org",
+      "type": "string"
+    },
+    {
+      "key": "reviewer_email",
+      "value": "reviewer1@uni-alpha.edu",
+      "type": "string"
+    },
+    {
+      "key": "author_email",
+      "value": "author1@uni-delta.edu",
+      "type": "string"
+    },
+    {
+      "key": "journal_id",
+      "value": "1",
+      "type": "string"
+    },
+    {
+      "key": "journal_slug",
+      "value": "jcs-research",
+      "type": "string"
+    },
+    {
+      "key": "manuscript_id",
+      "value": "1",
+      "type": "string"
+    },
+    {
+      "key": "version_number",
+      "value": "1",
+      "type": "string"
+    },
+    {
+      "key": "user_id",
+      "value": "1",
+      "type": "string"
+    },
+    {
+      "key": "membership_id",
+      "value": "1",
+      "type": "string"
+    },
+    {
+      "key": "editor_id",
+      "value": "4",
+      "type": "string"
+    },
+    {
+      "key": "reviewer_id",
+      "value": "7",
+      "type": "string"
+    },
+    {
+      "key": "invitation_id",
+      "value": "1",
+      "type": "string"
+    },
+    {
+      "key": "editor_invitation_id",
+      "value": "1",
+      "type": "string"
+    },
+    {
+      "key": "volume_id",
+      "value": "1",
+      "type": "string"
+    },
+    {
+      "key": "issue_id",
+      "value": "1",
+      "type": "string"
+    },
+    {
+      "key": "invoice_id",
+      "value": "1",
+      "type": "string"
+    },
+    {
+      "key": "report_id",
+      "value": "1",
+      "type": "string"
+    },
+    {
+      "key": "notification_id",
+      "value": "1",
+      "type": "string"
+    },
+    {
+      "key": "event_type",
+      "value": "manuscript_submitted",
+      "type": "string"
+    },
+    {
+      "key": "orcid",
+      "value": "0000-0002-1825-0097",
+      "type": "string"
+    },
+    {
+      "key": "citation_format",
+      "value": "bibtex",
+      "type": "string"
+    },
+    {
+      "key": "reset_token",
+      "value": "replace-with-reset-token-from-email-logs",
+      "type": "string"
+    },
+    {
+      "key": "verification_token",
+      "value": "replace-with-verification-token-from-email-logs",
+      "type": "string"
+    }
+  ],
+  "item": [
+    {
+      "name": "01 - System & Health",
+      "item": [
+        {
+          "name": "Service health check",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/health",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "health"
+              ]
+            },
+            "description": "Public liveness check returning service name, version, and healthy status.",
+            "auth": {
+              "type": "noauth"
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Production readiness probe",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/ready",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "ready"
+              ]
+            },
+            "description": "Public readiness probe verifying database connectivity, Alembic migration head, and writable storage directory.",
+            "auth": {
+              "type": "noauth"
+            }
+          },
+          "response": []
+        }
+      ]
+    },
+    {
+      "name": "02 - Authentication",
+      "item": [
+        {
+          "name": "Register a new user account",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/auth/register",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "auth",
+                "register"
+              ]
+            },
+            "description": "Public endpoint to create a new platform user account with Argon2 password hashing and trigger email verification.",
+            "auth": {
+              "type": "noauth"
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"new.researcher@uni-example.edu\",\n  \"password\": \"DemoPassword123!\",\n  \"full_name\": \"Dr. Jordan Taylor\",\n  \"affiliation\": \"Department of Computer Science, Example University\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "if (pm.response.code >= 200 && pm.response.code < 300) {",
+                  "  const json = pm.response.json();",
+                  "  if (json && json.id !== undefined) {",
+                  "    pm.collectionVariables.set(\"user_id\", String(json.id));",
+                  "    pm.environment.set(\"user_id\", String(json.id));",
+                  "  }",
+                  "}"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Log in with email and password",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/auth/login",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "auth",
+                "login"
+              ]
+            },
+            "description": "Authenticate an active user and obtain JWT access and refresh tokens. Automatically stores accessToken and refreshToken in Postman variables. Seeded accounts use password DemoPassword123! (e.g., admin@journal-platform.org, chief.cs@journal-platform.org, editor.cs@journal-platform.org, reviewer1@uni-alpha.edu, author1@uni-delta.edu).",
+            "auth": {
+              "type": "noauth"
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"{{author_email}}\",\n  \"password\": \"{{demo_password}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "if (pm.response.code >= 200 && pm.response.code < 300) {",
+                  "  const json = pm.response.json();",
+                  "  if (json.access_token) {",
+                  "    pm.collectionVariables.set(\"accessToken\", json.access_token);",
+                  "    pm.environment.set(\"accessToken\", json.access_token);",
+                  "  }",
+                  "  if (json.refresh_token) {",
+                  "    pm.collectionVariables.set(\"refreshToken\", json.refresh_token);",
+                  "    pm.environment.set(\"refreshToken\", json.refresh_token);",
+                  "  }",
+                  "}"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Refresh an access token",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/auth/refresh",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "auth",
+                "refresh"
+              ]
+            },
+            "description": "Exchange a valid refresh token for a fresh JWT access and refresh token pair. Automatically updates accessToken and refreshToken variables.",
+            "auth": {
+              "type": "noauth"
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"refresh_token\": \"{{refreshToken}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "if (pm.response.code >= 200 && pm.response.code < 300) {",
+                  "  const json = pm.response.json();",
+                  "  if (json.access_token) {",
+                  "    pm.collectionVariables.set(\"accessToken\", json.access_token);",
+                  "    pm.environment.set(\"accessToken\", json.access_token);",
+                  "  }",
+                  "  if (json.refresh_token) {",
+                  "    pm.collectionVariables.set(\"refreshToken\", json.refresh_token);",
+                  "    pm.environment.set(\"refreshToken\", json.refresh_token);",
+                  "  }",
+                  "}"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Revoke a refresh token (logout)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/auth/logout",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "auth",
+                "logout"
+              ]
+            },
+            "description": "Revoke the active refresh token so it can no longer be exchanged for new access tokens.",
+            "auth": {
+              "type": "noauth"
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"refresh_token\": \"{{refreshToken}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Request an email password reset",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/auth/password-reset/request",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "auth",
+                "password-reset",
+                "request"
+              ]
+            },
+            "description": "Request a single-use password reset token delivered via the configured EmailAdapter (check GET /api/v1/admin/email-logs in local demo mode).",
+            "auth": {
+              "type": "noauth"
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"{{author_email}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Confirm password reset with token",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/auth/password-reset/confirm",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "auth",
+                "password-reset",
+                "confirm"
+              ]
+            },
+            "description": "Complete a password reset using the single-use token issued by password-reset/request and revoke existing refresh tokens.",
+            "auth": {
+              "type": "noauth"
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"token\": \"{{reset_token}}\",\n  \"new_password\": \"NewSecurePassword123!\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Confirm email address with token",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/auth/email-verification/confirm",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "auth",
+                "email-verification",
+                "confirm"
+              ]
+            },
+            "description": "Mark a user's email address as verified using the single-use verification token sent upon registration or resend.",
+            "auth": {
+              "type": "noauth"
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"token\": \"{{verification_token}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Resend email verification token",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/auth/email-verification/resend",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "auth",
+                "email-verification",
+                "resend"
+              ]
+            },
+            "description": "Issue a fresh email verification token for the currently authenticated unverified user."
+          },
+          "response": []
+        }
+      ]
+    },
+    {
+      "name": "03 - User Profiles & ORCID",
+      "item": [
+        {
+          "name": "Get authenticated user's profile",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/users/me",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "users",
+                "me"
+              ]
+            },
+            "description": "Return profile details, ORCID, expertise keywords, and review/edit quotas for the currently authenticated user."
+          },
+          "response": []
+        },
+        {
+          "name": "Update authenticated user's profile",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/users/me",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "users",
+                "me"
+              ]
+            },
+            "description": "Partially update the authenticated user's profile, ORCID iD, expertise keywords, workload quotas, or availability.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"full_name\": \"Dr. Hannah Brooks\",\n  \"affiliation\": \"University of Delta\",\n  \"bio\": \"Researcher in distributed systems and reproducible scholarly computing.\",\n  \"orcid\": \"{{orcid}}\",\n  \"expertise_keywords\": [\n    \"distributed systems\",\n    \"machine learning\",\n    \"reproducibility\"\n  ],\n  \"max_active_reviews\": 5,\n  \"max_active_edits\": 10,\n  \"annual_edit_quota\": 24,\n  \"annual_review_quota\": 12,\n  \"is_available\": true\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "List authenticated user's journal roles",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/users/me/journal-roles",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "users",
+                "me",
+                "journal-roles"
+              ]
+            },
+            "description": "Return all per-journal roles held by the currently authenticated user across active journals."
+          },
+          "response": []
+        },
+        {
+          "name": "Get authenticated user's reviewer statistics",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/users/me/reviewer-stats",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "users",
+                "me",
+                "reviewer-stats"
+              ]
+            },
+            "description": "Return the authenticated user's reviewer engagement metrics (invitations, acceptance rate, completion rate, average turnaround)."
+          },
+          "response": []
+        },
+        {
+          "name": "Search active users",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/users/search?q=reviewer&page=1&page_size=20",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "users",
+                "search"
+              ],
+              "query": [
+                {
+                  "key": "q",
+                  "value": "reviewer",
+                  "description": "Required search query matching name, email, or affiliation."
+                },
+                {
+                  "key": "page",
+                  "value": "1",
+                  "description": "1-based page number."
+                },
+                {
+                  "key": "page_size",
+                  "value": "20",
+                  "description": "Items per page (1-100)."
+                }
+              ]
+            },
+            "description": "Search active platform users by name, email, or affiliation (Chief Editor or System Admin)."
+          },
+          "response": []
+        },
+        {
+          "name": "Validate ORCID iD and look up researcher metadata",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/orcid/{{orcid}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "orcid",
+                "{{orcid}}"
+              ]
+            },
+            "description": "Validate an ORCID iD checksum (ISO 7064 Mod 11-2) and fetch public researcher metadata via the configured OrcidAdapter."
+          },
+          "response": []
+        }
+      ]
+    },
+    {
+      "name": "04 - Admin & SLA Automation",
+      "item": [
+        {
+          "name": "List all users (System Admin)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/admin/users?page=1&page_size=20",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "admin",
+                "users"
+              ],
+              "query": [
+                {
+                  "key": "page",
+                  "value": "1",
+                  "description": "1-based page number."
+                },
+                {
+                  "key": "page_size",
+                  "value": "20",
+                  "description": "Items per page (1-100)."
+                },
+                {
+                  "key": "is_active",
+                  "value": "true",
+                  "description": "Optional filter by active status.",
+                  "disabled": true
+                },
+                {
+                  "key": "search",
+                  "value": "",
+                  "description": "Optional case-insensitive filter by email, full name, or affiliation.",
+                  "disabled": true
+                }
+              ]
+            },
+            "description": "Return a paginated directory of all platform users (System Admin only)."
+          },
+          "response": []
+        },
+        {
+          "name": "Inspect a user account (System Admin)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/admin/users/{{user_id}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "admin",
+                "users",
+                "{{user_id}}"
+              ]
+            },
+            "description": "Retrieve full profile and quota details for a specific user account (System Admin only)."
+          },
+          "response": []
+        },
+        {
+          "name": "Update user status, quotas, or availability (System Admin)",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/admin/users/{{user_id}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "admin",
+                "users",
+                "{{user_id}}"
+              ]
+            },
+            "description": "Activate/deactivate a user account or adjust workload quotas and availability (System Admin only).",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"is_active\": true,\n  \"max_active_reviews\": 5,\n  \"max_active_edits\": 10,\n  \"annual_edit_quota\": 25,\n  \"annual_review_quota\": 15,\n  \"is_available\": true\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "List all journals including inactive (System Admin)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/admin/journals?page=1&page_size=20",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "admin",
+                "journals"
+              ],
+              "query": [
+                {
+                  "key": "page",
+                  "value": "1",
+                  "description": "1-based page number."
+                },
+                {
+                  "key": "page_size",
+                  "value": "20",
+                  "description": "Items per page (1-100)."
+                },
+                {
+                  "key": "is_active",
+                  "value": "true",
+                  "description": "Optional filter by journal active status.",
+                  "disabled": true
+                }
+              ]
+            },
+            "description": "Return a paginated list of all journals on the platform including deactivated ones (System Admin only)."
+          },
+          "response": []
+        },
+        {
+          "name": "List outgoing email delivery audit logs (System Admin)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/admin/email-logs?page=1&page_size=20",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "admin",
+                "email-logs"
+              ],
+              "query": [
+                {
+                  "key": "page",
+                  "value": "1",
+                  "description": "1-based page number."
+                },
+                {
+                  "key": "page_size",
+                  "value": "20",
+                  "description": "Items per page (1-100)."
+                },
+                {
+                  "key": "status",
+                  "value": "logged",
+                  "description": "Optional filter by delivery status (logged, sent, failed).",
+                  "disabled": true
+                },
+                {
+                  "key": "recipient_email",
+                  "value": "",
+                  "description": "Optional filter by recipient email address.",
+                  "disabled": true
+                }
+              ]
+            },
+            "description": "Inspect outgoing notification, verification, and password-reset email logs persisted by the EmailAdapter (System Admin only)."
+          },
+          "response": []
+        },
+        {
+          "name": "Trigger SLA automation sweep",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/admin/automation/run-sweep",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "admin",
+                "automation",
+                "run-sweep"
+              ],
+              "query": [
+                {
+                  "key": "journal_id",
+                  "value": "{{journal_id}}",
+                  "description": "Optional journal ID scope (Chief Editors must specify a journal they lead).",
+                  "disabled": true
+                }
+              ]
+            },
+            "description": "Trigger an idempotent SLA automation sweep to expire overdue invitations, trigger editor/reviewer fallbacks, and send SLA reminders (System Admin or Journal Chief Editor)."
+          },
+          "response": []
+        }
+      ]
+    },
+    {
+      "name": "05 - Journals, RBAC & Analytics",
+      "item": [
+        {
+          "name": "Browse active journals (public)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/journals?page=1&page_size=20",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "journals"
+              ],
+              "query": [
+                {
+                  "key": "page",
+                  "value": "1",
+                  "description": "1-based page number."
+                },
+                {
+                  "key": "page_size",
+                  "value": "20",
+                  "description": "Items per page (1-100)."
+                },
+                {
+                  "key": "search",
+                  "value": "",
+                  "description": "Optional case-insensitive filter by title, slug, or description.",
+                  "disabled": true
+                }
+              ]
+            },
+            "description": "Public paginated directory of active scholarly journals and their policies.",
+            "auth": {
+              "type": "noauth"
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Create a new journal (System Admin)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/journals",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "journals"
+              ]
+            },
+            "description": "Create a new scholarly journal with default workflow policies and optional APC configuration (System Admin only).",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"title\": \"Journal of Applied Computing\",\n  \"slug\": \"journal-of-applied-computing\",\n  \"issn\": \"2999-4120\",\n  \"description\": \"Peer-reviewed open-access journal covering distributed systems, AI engineering, and formal verification.\",\n  \"scope_keywords\": [\n    \"distributed systems\",\n    \"software engineering\",\n    \"machine learning\"\n  ],\n  \"publisher_name\": \"Open Scholarly Press\",\n  \"doi_prefix\": \"10.9999\",\n  \"apc_enabled\": true,\n  \"apc_amount_cents\": 150000,\n  \"apc_currency\": \"USD\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "if (pm.response.code >= 200 && pm.response.code < 300) {",
+                  "  const json = pm.response.json();",
+                  "  if (json && json.id !== undefined) {",
+                  "    pm.collectionVariables.set(\"journal_id\", String(json.id));",
+                  "    pm.environment.set(\"journal_id\", String(json.id));",
+                  "  }",
+                  "}"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Recommend matching journals for a draft (public)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/journals/recommend",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "journals",
+                "recommend"
+              ]
+            },
+            "description": "Public TF-IDF + cosine similarity recommender ranking active journals by scope alignment with a manuscript's title, abstract, and keywords.",
+            "auth": {
+              "type": "noauth"
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"title\": \"Deterministic Consensus Protocols for Edge Machine Learning\",\n  \"abstract\": \"We propose a fault-tolerant distributed consensus mechanism for federated machine learning across resource-constrained edge clusters.\",\n  \"keywords\": [\n    \"distributed systems\",\n    \"consensus\",\n    \"machine learning\",\n    \"edge computing\"\n  ]\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Inspect a journal's public metadata",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/journals/{{journal_id}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "journals",
+                "{{journal_id}}"
+              ]
+            },
+            "description": "Public endpoint returning a journal's metadata, ISSN, DOI prefix, APC settings, and workflow policies.",
+            "auth": {
+              "type": "noauth"
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Update or deactivate a journal (System Admin)",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/journals/{{journal_id}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "journals",
+                "{{journal_id}}"
+              ]
+            },
+            "description": "Update journal metadata, scope keywords, DOI prefix, APC configuration, or active status (System Admin only).",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"title\": \"Journal of Computer Science Research\",\n  \"slug\": \"jcs-research\",\n  \"issn\": \"2049-3630\",\n  \"description\": \"Double-anonymous peer-reviewed journal for computer science and software systems.\",\n  \"scope_keywords\": [\n    \"computer science\",\n    \"distributed systems\",\n    \"machine learning\",\n    \"software engineering\"\n  ],\n  \"publisher_name\": \"Open Scholarly Press\",\n  \"doi_prefix\": \"10.9999\",\n  \"apc_enabled\": true,\n  \"apc_amount_cents\": 120000,\n  \"apc_currency\": \"USD\",\n  \"is_active\": true\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "View journal workflow configuration",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/journals/{{journal_id}}/workflow-config",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "journals",
+                "{{journal_id}}",
+                "workflow-config"
+              ]
+            },
+            "description": "Retrieve a journal's anonymity mode, review quorum, automation flags, and SLA deadlines (Chief Editor or System Admin)."
+          },
+          "response": []
+        },
+        {
+          "name": "Update journal workflow configuration",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/journals/{{journal_id}}/workflow-config",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "journals",
+                "{{journal_id}}",
+                "workflow-config"
+              ]
+            },
+            "description": "Update anonymity mode, minimum reviewers, technical/plagiarism gates, automation toggles, and SLA deadlines (Chief Editor or System Admin).",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"anonymity_mode\": \"double_anonymous\",\n  \"min_reviewers\": 2,\n  \"require_desk_review\": true,\n  \"require_plagiarism_check\": false,\n  \"require_technical_check_pass\": false,\n  \"auto_assign_editor\": false,\n  \"auto_invite_reviewers\": false,\n  \"auto_run_plagiarism_on_submit\": false,\n  \"editor_invitation_sla_days\": 5,\n  \"reviewer_invitation_response_days\": 7,\n  \"desk_review_sla_days\": 7,\n  \"review_sla_days\": 21,\n  \"decision_sla_days\": 14,\n  \"revision_sla_days\": 30\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "List journal members",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/journals/{{journal_id}}/members?page=1&page_size=20",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "journals",
+                "{{journal_id}}",
+                "members"
+              ],
+              "query": [
+                {
+                  "key": "page",
+                  "value": "1",
+                  "description": "1-based page number."
+                },
+                {
+                  "key": "page_size",
+                  "value": "20",
+                  "description": "Items per page (1-100)."
+                },
+                {
+                  "key": "role",
+                  "value": "",
+                  "description": "Optional role filter (chief_editor, handling_editor, reviewer, author).",
+                  "disabled": true
+                }
+              ]
+            },
+            "description": "List paginated per-journal role assignments, optionally filtered by role (Chief Editor, Handling Editor, or System Admin)."
+          },
+          "response": []
+        },
+        {
+          "name": "Assign a per-journal role",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/journals/{{journal_id}}/members",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "journals",
+                "{{journal_id}}",
+                "members"
+              ]
+            },
+            "description": "Grant an active user a per-journal role (Chief Editor or System Admin).",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"user_id\": {{reviewer_id}},\n  \"role\": \"reviewer\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "if (pm.response.code >= 200 && pm.response.code < 300) {",
+                  "  const json = pm.response.json();",
+                  "  if (json && json.id !== undefined) {",
+                  "    pm.collectionVariables.set(\"membership_id\", String(json.id));",
+                  "    pm.environment.set(\"membership_id\", String(json.id));",
+                  "  }",
+                  "}"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Revoke a per-journal role",
+          "request": {
+            "method": "DELETE",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/journals/{{journal_id}}/members/{{membership_id}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "journals",
+                "{{journal_id}}",
+                "members",
+                "{{membership_id}}"
+              ]
+            },
+            "description": "Revoke an existing per-journal role membership (Chief Editor or System Admin)."
+          },
+          "response": []
+        },
+        {
+          "name": "View journal editorial manuscript queue",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/journals/{{journal_id}}/manuscripts?page=1&page_size=20",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "journals",
+                "{{journal_id}}",
+                "manuscripts"
+              ],
+              "query": [
+                {
+                  "key": "page",
+                  "value": "1",
+                  "description": "1-based page number."
+                },
+                {
+                  "key": "page_size",
+                  "value": "20",
+                  "description": "Items per page (1-100)."
+                },
+                {
+                  "key": "status",
+                  "value": "",
+                  "description": "Optional workflow status filter.",
+                  "disabled": true
+                },
+                {
+                  "key": "assigned_editor_id",
+                  "value": "",
+                  "description": "Optional filter by assigned Handling Editor ID (Chief Editor / System Admin).",
+                  "disabled": true
+                },
+                {
+                  "key": "unassigned_only",
+                  "value": "false",
+                  "description": "Set true to show only manuscripts without an assigned Handling Editor.",
+                  "disabled": true
+                }
+              ]
+            },
+            "description": "Return a paginated editorial queue of non-draft manuscripts in this journal. Handling Editors automatically see only manuscripts assigned to them."
+          },
+          "response": []
+        },
+        {
+          "name": "List effective journal email templates",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/journals/{{journal_id}}/email-templates",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "journals",
+                "{{journal_id}}",
+                "email-templates"
+              ]
+            },
+            "description": "Return all 17 workflow email templates for the journal, combining per-journal overrides with platform defaults (Chief Editor or System Admin)."
+          },
+          "response": []
+        },
+        {
+          "name": "Customize a per-journal email template",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/journals/{{journal_id}}/email-templates/{{event_type}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "journals",
+                "{{journal_id}}",
+                "email-templates",
+                "{{event_type}}"
+              ]
+            },
+            "description": "Create or update a custom subject and body template for one of the 17 supported workflow event types (Chief Editor or System Admin).",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"subject_template\": \"[{journal_title}] New Submission Received (#{manuscript_id})\",\n  \"body_template\": \"Manuscript #{manuscript_id} (\\\"{manuscript_title}\\\") has been submitted to {journal_title} and is awaiting editorial screening.\",\n  \"is_active\": true\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Monitor SLA workflow delays",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/journals/{{journal_id}}/workflow-delays",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "journals",
+                "{{journal_id}}",
+                "workflow-delays"
+              ],
+              "query": [
+                {
+                  "key": "severity",
+                  "value": "",
+                  "description": "Optional severity filter (warning or overdue).",
+                  "disabled": true
+                }
+              ]
+            },
+            "description": "Inspect active SLA warnings and overdue bottlenecks across desk review, peer review, decisions, revisions, and editor invitations (Chief Editor, Handling Editor, or System Admin)."
+          },
+          "response": []
+        },
+        {
+          "name": "View journal submission and article analytics",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/journals/{{journal_id}}/analytics",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "journals",
+                "{{journal_id}}",
+                "analytics"
+              ],
+              "query": [
+                {
+                  "key": "top_limit",
+                  "value": "10",
+                  "description": "Maximum number of top published articles to include (1-50, default 10).",
+                  "disabled": true
+                }
+              ]
+            },
+            "description": "Return submission funnel counts, acceptance rate, median turnaround times, article views/downloads, and top published articles (Chief Editor or System Admin)."
+          },
+          "response": []
+        },
+        {
+          "name": "View per-reviewer workload and reliability statistics",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/journals/{{journal_id}}/reviewer-stats",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "journals",
+                "{{journal_id}}",
+                "reviewer-stats"
+              ]
+            },
+            "description": "Return per-reviewer invitation counts, acceptance rate, completion rate, average turnaround, and active workload for the journal (Chief Editor, Handling Editor, or System Admin)."
+          },
+          "response": []
+        }
+      ]
+    },
+    {
+      "name": "06 - Manuscripts & Files",
+      "item": [
+        {
+          "name": "Create a new manuscript draft",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/manuscripts",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "manuscripts"
+              ]
+            },
+            "description": "Create a manuscript draft with ordered co-authors in an active journal. Automatically saves manuscript_id.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"journal_id\": {{journal_id}},\n  \"title\": \"Reproducible Benchmarks for Distributed Consensus in Edge Networks\",\n  \"abstract\": \"This study presents a deterministic benchmark suite for evaluating consensus latency and fault tolerance in distributed edge networks.\",\n  \"keywords\": [\n    \"distributed systems\",\n    \"consensus\",\n    \"reproducibility\",\n    \"benchmarks\"\n  ],\n  \"subject_area\": \"Computer Science\",\n  \"co_authors\": [\n    {\n      \"full_name\": \"Dr. Hannah Brooks\",\n      \"email\": \"author1@uni-delta.edu\",\n      \"affiliation\": \"University of Delta\",\n      \"orcid\": \"0000-0002-1825-0097\",\n      \"is_corresponding\": true\n    },\n    {\n      \"full_name\": \"Dr. Alex Rivera\",\n      \"email\": \"alex.rivera@uni-example.edu\",\n      \"affiliation\": \"Example Institute of Technology\",\n      \"is_corresponding\": false\n    }\n  ]\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "if (pm.response.code >= 200 && pm.response.code < 300) {",
+                  "  const json = pm.response.json();",
+                  "  if (json && json.id !== undefined) {",
+                  "    pm.collectionVariables.set(\"manuscript_id\", String(json.id));",
+                  "    pm.environment.set(\"manuscript_id\", String(json.id));",
+                  "  }",
+                  "}"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "List authenticated author's submissions",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/manuscripts?page=1&page_size=20",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "manuscripts"
+              ],
+              "query": [
+                {
+                  "key": "page",
+                  "value": "1",
+                  "description": "1-based page number."
+                },
+                {
+                  "key": "page_size",
+                  "value": "20",
+                  "description": "Items per page (1-100)."
+                },
+                {
+                  "key": "journal_id",
+                  "value": "",
+                  "description": "Optional filter by journal ID.",
+                  "disabled": true
+                },
+                {
+                  "key": "status",
+                  "value": "",
+                  "description": "Optional filter by workflow status.",
+                  "disabled": true
+                }
+              ]
+            },
+            "description": "Return a paginated list of submissions created by or co-authored by the authenticated user."
+          },
+          "response": []
+        },
+        {
+          "name": "List authenticated author's submissions (/me alias)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/manuscripts/me?page=1&page_size=20",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "manuscripts",
+                "me"
+              ],
+              "query": [
+                {
+                  "key": "page",
+                  "value": "1",
+                  "description": "1-based page number."
+                },
+                {
+                  "key": "page_size",
+                  "value": "20",
+                  "description": "Items per page (1-100)."
+                },
+                {
+                  "key": "journal_id",
+                  "value": "",
+                  "description": "Optional filter by journal ID.",
+                  "disabled": true
+                },
+                {
+                  "key": "status",
+                  "value": "",
+                  "description": "Optional filter by workflow status.",
+                  "disabled": true
+                }
+              ]
+            },
+            "description": "Alias of GET /api/v1/manuscripts returning paginated submissions created by or co-authored by the authenticated user."
+          },
+          "response": []
+        },
+        {
+          "name": "Extract bibliographic metadata from PDF",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/manuscripts/extract-metadata",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "manuscripts",
+                "extract-metadata"
+              ]
+            },
+            "description": "Statelessly validate an uploaded PDF and extract candidate title, abstract, keywords, word count, page count, and technical validation findings to pre-fill the submission form.",
+            "body": {
+              "mode": "formdata",
+              "formdata": [
+                {
+                  "key": "file",
+                  "type": "file",
+                  "src": "",
+                  "description": "Manuscript PDF file to analyze."
+                }
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Inspect manuscript details",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/manuscripts/{{manuscript_id}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "manuscripts",
+                "{{manuscript_id}}"
+              ]
+            },
+            "description": "Return anonymity-enforced manuscript metadata, co-authors, and workflow state for authorized stakeholders."
+          },
+          "response": []
+        },
+        {
+          "name": "Update a manuscript draft",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/manuscripts/{{manuscript_id}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "manuscripts",
+                "{{manuscript_id}}"
+              ]
+            },
+            "description": "Update metadata and ordered co-authors of a manuscript while it is still in draft status.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"title\": \"Reproducible Benchmarks for Distributed Consensus in Edge Networks (Revised Draft)\",\n  \"abstract\": \"Updated abstract summarizing evaluation methodology and reproducibility artifacts.\",\n  \"keywords\": [\n    \"distributed systems\",\n    \"consensus\",\n    \"reproducibility\"\n  ],\n  \"subject_area\": \"Computer Science\",\n  \"co_authors\": [\n    {\n      \"full_name\": \"Dr. Hannah Brooks\",\n      \"email\": \"author1@uni-delta.edu\",\n      \"affiliation\": \"University of Delta\",\n      \"orcid\": \"0000-0002-1825-0097\",\n      \"is_corresponding\": true\n    }\n  ]\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Upload a new manuscript PDF version",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/manuscripts/{{manuscript_id}}/versions",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "manuscripts",
+                "{{manuscript_id}}",
+                "versions"
+              ]
+            },
+            "description": "Upload a validated PDF as the next sequential immutable version (v1, v2, ...), extract text locally, and run automated technical checks. Also used by editors during production to upload a camera-ready PDF.",
+            "body": {
+              "mode": "formdata",
+              "formdata": [
+                {
+                  "key": "file",
+                  "type": "file",
+                  "src": "",
+                  "description": "Manuscript PDF file."
+                },
+                {
+                  "key": "response_to_reviewers",
+                  "type": "text",
+                  "value": "",
+                  "description": "Optional response-to-reviewers letter for revised uploads."
+                }
+              ]
+            }
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "if (pm.response.code >= 200 && pm.response.code < 300) {",
+                  "  const json = pm.response.json();",
+                  "  if (json && json.version_number !== undefined) {",
+                  "    pm.collectionVariables.set(\"version_number\", String(json.version_number));",
+                  "    pm.environment.set(\"version_number\", String(json.version_number));",
+                  "  }",
+                  "}"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "List manuscript version history",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/manuscripts/{{manuscript_id}}/versions",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "manuscripts",
+                "{{manuscript_id}}",
+                "versions"
+              ]
+            },
+            "description": "Return the ordered immutable PDF version history for an authorized manuscript."
+          },
+          "response": []
+        },
+        {
+          "name": "Download a manuscript version PDF",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/manuscripts/{{manuscript_id}}/versions/{{version_number}}/download",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "manuscripts",
+                "{{manuscript_id}}",
+                "versions",
+                "{{version_number}}",
+                "download"
+              ]
+            },
+            "description": "Stream a specific manuscript version PDF to authorized stakeholders."
+          },
+          "response": []
+        },
+        {
+          "name": "Submit a draft manuscript into editorial workflow",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/manuscripts/{{manuscript_id}}/submit",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "manuscripts",
+                "{{manuscript_id}}",
+                "submit"
+              ]
+            },
+            "description": "Transition a draft manuscript with at least one uploaded PDF version to submitted status.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"note\": \"Initial submission ready for editorial screening.\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Withdraw own manuscript prior to publication",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/manuscripts/{{manuscript_id}}/withdraw",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "manuscripts",
+                "{{manuscript_id}}",
+                "withdraw"
+              ]
+            },
+            "description": "Allow the submitting author to withdraw a non-published, non-rejected manuscript.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"note\": \"Withdrawing submission to incorporate additional experimental datasets.\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "View immutable status transition audit history",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/manuscripts/{{manuscript_id}}/status-history",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "manuscripts",
+                "{{manuscript_id}}",
+                "status-history"
+              ]
+            },
+            "description": "Return chronological status transitions for an authorized manuscript (respecting double-anonymous masking for reviewers)."
+          },
+          "response": []
+        },
+        {
+          "name": "Assign a Handling Editor directly",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/manuscripts/{{manuscript_id}}/assign-editor",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "manuscripts",
+                "{{manuscript_id}}",
+                "assign-editor"
+              ]
+            },
+            "description": "Directly assign an eligible Handling Editor or Chief Editor to a manuscript (Chief Editor or System Admin).",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"editor_id\": {{editor_id}}\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Move submitted manuscript into desk review",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/manuscripts/{{manuscript_id}}/desk-review",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "manuscripts",
+                "{{manuscript_id}}",
+                "desk-review"
+              ]
+            },
+            "description": "Transition a submitted manuscript to desk_review (assigned Handling Editor, Chief Editor, or System Admin).",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"note\": \"Beginning initial editorial scope and formatting check.\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Desk-reject a manuscript with rationale",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/manuscripts/{{manuscript_id}}/desk-reject",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "manuscripts",
+                "{{manuscript_id}}",
+                "desk-reject"
+              ]
+            },
+            "description": "Transition a manuscript in desk_review to rejected with a required documented rationale.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"rationale\": \"Submission falls outside the journal's scope and lacks empirical validation.\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Advance manuscript to peer review (under_review)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/manuscripts/{{manuscript_id}}/advance-to-review",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "manuscripts",
+                "{{manuscript_id}}",
+                "advance-to-review"
+              ]
+            },
+            "description": "Advance a manuscript into under_review and initialize review round 1. Chief Editors and System Admins may pass override_reason when bypassing technical/plagiarism gates.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"note\": \"Passed desk screening; advancing to external peer review.\",\n  \"override_reason\": null\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "List automated technical check reports",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/manuscripts/{{manuscript_id}}/technical-checks",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "manuscripts",
+                "{{manuscript_id}}",
+                "technical-checks"
+              ],
+              "query": [
+                {
+                  "key": "version_number",
+                  "value": "",
+                  "description": "Optional filter by manuscript version number.",
+                  "disabled": true
+                }
+              ]
+            },
+            "description": "Return automated PDF validation reports (page count, word count, abstract/references checks, formatting status) for a manuscript."
+          },
+          "response": []
+        },
+        {
+          "name": "Recommend ranked Handling Editors",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/manuscripts/{{manuscript_id}}/recommended-editors",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "manuscripts",
+                "{{manuscript_id}}",
+                "recommended-editors"
+              ],
+              "query": [
+                {
+                  "key": "include_conflicted",
+                  "value": "false",
+                  "description": "Include conflicted or unavailable candidates with diagnostic flags.",
+                  "disabled": true
+                }
+              ]
+            },
+            "description": "Return TF-IDF + workload + conflict-of-interest ranked Handling Editor candidates for a manuscript (Chief Editor or System Admin)."
+          },
+          "response": []
+        },
+        {
+          "name": "Recommend ranked Reviewers",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/manuscripts/{{manuscript_id}}/recommended-reviewers",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "manuscripts",
+                "{{manuscript_id}}",
+                "recommended-reviewers"
+              ],
+              "query": [
+                {
+                  "key": "include_conflicted",
+                  "value": "false",
+                  "description": "Include conflicted or unavailable candidates with diagnostic flags.",
+                  "disabled": true
+                }
+              ]
+            },
+            "description": "Return TF-IDF + workload + COI-screened Reviewer candidates for a manuscript (Handling Editor, Chief Editor, or System Admin)."
+          },
+          "response": []
+        }
+      ]
+    },
+    {
+      "name": "07 - Editor Invitations",
+      "item": [
+        {
+          "name": "List authenticated Handling Editor's invitations",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/editor-invitations/me?page=1&page_size=20",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "editor-invitations",
+                "me"
+              ],
+              "query": [
+                {
+                  "key": "page",
+                  "value": "1",
+                  "description": "1-based page number."
+                },
+                {
+                  "key": "page_size",
+                  "value": "20",
+                  "description": "Items per page (1-100)."
+                },
+                {
+                  "key": "status",
+                  "value": "",
+                  "description": "Optional status filter (pending, accepted, declined, expired, cancelled).",
+                  "disabled": true
+                }
+              ]
+            },
+            "description": "Return paginated Handling Editor invitations addressed to the current user along with read-only manuscript previews."
+          },
+          "response": []
+        },
+        {
+          "name": "List Handling Editor invitation history for a manuscript",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/manuscripts/{{manuscript_id}}/editor-invitations",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "manuscripts",
+                "{{manuscript_id}}",
+                "editor-invitations"
+              ]
+            },
+            "description": "Return Handling Editor invitation history for a manuscript (Chief Editor or System Admin)."
+          },
+          "response": []
+        },
+        {
+          "name": "Invite an eligible Handling Editor to a manuscript",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/manuscripts/{{manuscript_id}}/editor-invitations",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "manuscripts",
+                "{{manuscript_id}}",
+                "editor-invitations"
+              ]
+            },
+            "description": "Manually invite an eligible Handling Editor to manage a manuscript (Chief Editor or System Admin). Automatically saves editor_invitation_id.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"editor_id\": {{editor_id}},\n  \"due_at\": \"2027-01-15T23:59:59Z\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "if (pm.response.code >= 200 && pm.response.code < 300) {",
+                  "  const json = pm.response.json();",
+                  "  if (json && json.id !== undefined) {",
+                  "    pm.collectionVariables.set(\"editor_invitation_id\", String(json.id));",
+                  "    pm.environment.set(\"editor_invitation_id\", String(json.id));",
+                  "  }",
+                  "}"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Accept or decline a Handling Editor invitation",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/editor-invitations/{{editor_invitation_id}}/respond",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "editor-invitations",
+                "{{editor_invitation_id}}",
+                "respond"
+              ]
+            },
+            "description": "Accept (assigning the editor to the manuscript) or decline a pending Handling Editor invitation (invited editor only).",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"action\": \"accept\",\n  \"decline_reason\": null\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Cancel a pending Handling Editor invitation",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/editor-invitations/{{editor_invitation_id}}/cancel",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "editor-invitations",
+                "{{editor_invitation_id}}",
+                "cancel"
+              ]
+            },
+            "description": "Cancel a pending Handling Editor invitation before acceptance (Chief Editor or System Admin)."
+          },
+          "response": []
+        }
+      ]
+    },
+    {
+      "name": "08 - Peer Review",
+      "item": [
+        {
+          "name": "Invite a journal reviewer for current round",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/manuscripts/{{manuscript_id}}/invitations",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "manuscripts",
+                "{{manuscript_id}}",
+                "invitations"
+              ]
+            },
+            "description": "Invite an eligible, conflict-free journal reviewer for a manuscript currently in under_review. Automatically saves invitation_id.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"reviewer_id\": {{reviewer_id}},\n  \"due_at\": \"2027-01-31T23:59:59Z\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "if (pm.response.code >= 200 && pm.response.code < 300) {",
+                  "  const json = pm.response.json();",
+                  "  if (json && json.id !== undefined) {",
+                  "    pm.collectionVariables.set(\"invitation_id\", String(json.id));",
+                  "    pm.environment.set(\"invitation_id\", String(json.id));",
+                  "  }",
+                  "}"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "List review invitations for a manuscript",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/manuscripts/{{manuscript_id}}/invitations",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "manuscripts",
+                "{{manuscript_id}}",
+                "invitations"
+              ],
+              "query": [
+                {
+                  "key": "review_round",
+                  "value": "",
+                  "description": "Optional filter by review round number.",
+                  "disabled": true
+                },
+                {
+                  "key": "status",
+                  "value": "",
+                  "description": "Optional filter by status (pending, accepted, declined, completed, cancelled, expired).",
+                  "disabled": true
+                }
+              ]
+            },
+            "description": "Return all review invitations across rounds for assigned/chief editors and System Admins."
+          },
+          "response": []
+        },
+        {
+          "name": "List reviews for a manuscript (anonymity-enforced)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/manuscripts/{{manuscript_id}}/reviews",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "manuscripts",
+                "{{manuscript_id}}",
+                "reviews"
+              ],
+              "query": [
+                {
+                  "key": "review_round",
+                  "value": "",
+                  "description": "Optional filter by review round number.",
+                  "disabled": true
+                }
+              ]
+            },
+            "description": "Return peer reviews with strict server-side masking based on journal anonymity_mode and caller role."
+          },
+          "response": []
+        },
+        {
+          "name": "List authenticated reviewer's own invitations",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/review-invitations?page=1&page_size=20",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "review-invitations"
+              ],
+              "query": [
+                {
+                  "key": "page",
+                  "value": "1",
+                  "description": "1-based page number."
+                },
+                {
+                  "key": "page_size",
+                  "value": "20",
+                  "description": "Items per page (1-100)."
+                },
+                {
+                  "key": "status",
+                  "value": "",
+                  "description": "Optional status filter (pending, accepted, declined, completed, cancelled, expired).",
+                  "disabled": true
+                },
+                {
+                  "key": "manuscript_id",
+                  "value": "",
+                  "description": "Optional filter by manuscript ID.",
+                  "disabled": true
+                }
+              ]
+            },
+            "description": "Return paginated peer-review invitations addressed to the currently authenticated reviewer."
+          },
+          "response": []
+        },
+        {
+          "name": "Inspect a single review invitation",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/review-invitations/{{invitation_id}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "review-invitations",
+                "{{invitation_id}}"
+              ]
+            },
+            "description": "Return details of a single review invitation for the invited reviewer, editors, or System Admin."
+          },
+          "response": []
+        },
+        {
+          "name": "Accept a pending review invitation",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/review-invitations/{{invitation_id}}/accept",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "review-invitations",
+                "{{invitation_id}}",
+                "accept"
+              ]
+            },
+            "description": "Accept a pending peer-review invitation (invited reviewer only)."
+          },
+          "response": []
+        },
+        {
+          "name": "Decline a pending review invitation",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/review-invitations/{{invitation_id}}/decline",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "review-invitations",
+                "{{invitation_id}}",
+                "decline"
+              ]
+            },
+            "description": "Decline a pending peer-review invitation with an optional reason (invited reviewer only).",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"decline_reason\": \"Current teaching commitments prevent timely completion.\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Cancel a review invitation",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/review-invitations/{{invitation_id}}/cancel",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "review-invitations",
+                "{{invitation_id}}",
+                "cancel"
+              ]
+            },
+            "description": "Cancel a pending or unreviewed accepted review invitation (assigned Handling Editor, Chief Editor, or System Admin)."
+          },
+          "response": []
+        },
+        {
+          "name": "Submit a structured peer review",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/review-invitations/{{invitation_id}}/review",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "review-invitations",
+                "{{invitation_id}}",
+                "review"
+              ]
+            },
+            "description": "Submit 1-5 evaluation scores, recommendation, author comments, and optional confidential editor comments for an accepted invitation.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"originality_score\": 4,\n  \"methodology_score\": 5,\n  \"clarity_score\": 4,\n  \"significance_score\": 4,\n  \"recommendation\": \"minor_revision\",\n  \"comments_to_author\": \"Strong empirical methodology and clear presentation. Please expand Section 4 with baseline latency comparisons.\",\n  \"confidential_comments_to_editor\": \"Solid contribution suitable for acceptance after minor clarifications.\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        }
+      ]
+    },
+    {
+      "name": "09 - Editorial Decisions & Revisions",
+      "item": [
+        {
+          "name": "Issue a formal editorial decision",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/manuscripts/{{manuscript_id}}/decisions",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "manuscripts",
+                "{{manuscript_id}}",
+                "decisions"
+              ]
+            },
+            "description": "Record accept, minor_revision, major_revision, or reject for the current review round with min_reviewers quality-gate enforcement.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"decision\": \"accept\",\n  \"decision_letter\": \"We are pleased to accept your manuscript for publication following peer review.\",\n  \"override_reason\": null\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "List editorial decisions for a manuscript",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/manuscripts/{{manuscript_id}}/decisions",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "manuscripts",
+                "{{manuscript_id}}",
+                "decisions"
+              ]
+            },
+            "description": "Return chronological editorial decision records across review rounds for the author, editors, or System Admin."
+          },
+          "response": []
+        },
+        {
+          "name": "Resubmit a revised manuscript for next round",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/manuscripts/{{manuscript_id}}/resubmit",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "manuscripts",
+                "{{manuscript_id}}",
+                "resubmit"
+              ]
+            },
+            "description": "Transition a revision_requested manuscript with a newly uploaded PDF version back into under_review for the next review round.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"note\": \"Uploaded revised manuscript addressing all reviewer comments.\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        }
+      ]
+    },
+    {
+      "name": "10 - Plagiarism Screening & Reference Validation",
+      "item": [
+        {
+          "name": "Run plagiarism screening check on a version",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/manuscripts/{{manuscript_id}}/versions/{{version_number}}/plagiarism-checks",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "manuscripts",
+                "{{manuscript_id}}",
+                "versions",
+                "{{version_number}}",
+                "plagiarism-checks"
+              ]
+            },
+            "description": "Run local text-integrity and cross-manuscript similarity screening on a specific manuscript PDF version. Automatically saves report_id."
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "if (pm.response.code >= 200 && pm.response.code < 300) {",
+                  "  const json = pm.response.json();",
+                  "  if (json && json.id !== undefined) {",
+                  "    pm.collectionVariables.set(\"report_id\", String(json.id));",
+                  "    pm.environment.set(\"report_id\", String(json.id));",
+                  "  }",
+                  "}"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "List plagiarism screening reports for a manuscript",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/manuscripts/{{manuscript_id}}/plagiarism-reports",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "manuscripts",
+                "{{manuscript_id}}",
+                "plagiarism-reports"
+              ],
+              "query": [
+                {
+                  "key": "version_number",
+                  "value": "",
+                  "description": "Optional filter by manuscript version number.",
+                  "disabled": true
+                }
+              ]
+            },
+            "description": "Return plagiarism screening reports recorded for a manuscript, optionally filtered by version number."
+          },
+          "response": []
+        },
+        {
+          "name": "Inspect a single plagiarism screening report",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/plagiarism-reports/{{report_id}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "plagiarism-reports",
+                "{{report_id}}"
+              ]
+            },
+            "description": "Inspect full details, similarity score, and matched excerpts of a plagiarism screening report."
+          },
+          "response": []
+        },
+        {
+          "name": "Run citation and reference validation on a version",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/manuscripts/{{manuscript_id}}/versions/{{version_number}}/reference-checks",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "manuscripts",
+                "{{manuscript_id}}",
+                "versions",
+                "{{version_number}}",
+                "reference-checks"
+              ]
+            },
+            "description": "Parse bibliography references, validate DOI syntax, and detect missing or uncited in-text citations for a manuscript version."
+          },
+          "response": []
+        },
+        {
+          "name": "List citation and reference validation reports",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/manuscripts/{{manuscript_id}}/reference-checks",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "manuscripts",
+                "{{manuscript_id}}",
+                "reference-checks"
+              ],
+              "query": [
+                {
+                  "key": "version_number",
+                  "value": "",
+                  "description": "Optional filter by manuscript version number.",
+                  "disabled": true
+                }
+              ]
+            },
+            "description": "Return stored citation and reference validation reports for a manuscript."
+          },
+          "response": []
+        }
+      ]
+    },
+    {
+      "name": "11 - Volumes, Issues & Publishing",
+      "item": [
+        {
+          "name": "Create a journal Volume",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/journals/{{journal_id}}/volumes",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "journals",
+                "{{journal_id}}",
+                "volumes"
+              ]
+            },
+            "description": "Create a new publication Volume for a journal (Chief Editor or System Admin). Automatically saves volume_id.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"number\": 12,\n  \"year\": 2026,\n  \"title\": \"Volume 12 (2026)\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "if (pm.response.code >= 200 && pm.response.code < 300) {",
+                  "  const json = pm.response.json();",
+                  "  if (json && json.id !== undefined) {",
+                  "    pm.collectionVariables.set(\"volume_id\", String(json.id));",
+                  "    pm.environment.set(\"volume_id\", String(json.id));",
+                  "  }",
+                  "}"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "List journal Volumes",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/journals/{{journal_id}}/volumes",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "journals",
+                "{{journal_id}}",
+                "volumes"
+              ]
+            },
+            "description": "List all publication Volumes for a journal (Chief Editor, Handling Editor, or System Admin)."
+          },
+          "response": []
+        },
+        {
+          "name": "Update a journal Volume",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/journals/{{journal_id}}/volumes/{{volume_id}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "journals",
+                "{{journal_id}}",
+                "volumes",
+                "{{volume_id}}"
+              ]
+            },
+            "description": "Update a Volume's number, year, or title (Chief Editor or System Admin).",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"number\": 12,\n  \"year\": 2026,\n  \"title\": \"Volume 12 \\u2014 Special Annual Edition (2026)\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Create an Issue within a Volume",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/journals/{{journal_id}}/volumes/{{volume_id}}/issues",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "journals",
+                "{{journal_id}}",
+                "volumes",
+                "{{volume_id}}",
+                "issues"
+              ]
+            },
+            "description": "Create a new Issue within a Volume (Chief Editor or System Admin). Automatically saves issue_id.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"number\": 1,\n  \"title\": \"Issue 1: Distributed Systems & AI\",\n  \"status\": \"draft\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "if (pm.response.code >= 200 && pm.response.code < 300) {",
+                  "  const json = pm.response.json();",
+                  "  if (json && json.id !== undefined) {",
+                  "    pm.collectionVariables.set(\"issue_id\", String(json.id));",
+                  "    pm.environment.set(\"issue_id\", String(json.id));",
+                  "  }",
+                  "}"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "List Issues within a Volume",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/journals/{{journal_id}}/volumes/{{volume_id}}/issues",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "journals",
+                "{{journal_id}}",
+                "volumes",
+                "{{volume_id}}",
+                "issues"
+              ]
+            },
+            "description": "List all Issues belonging to a specific Volume (Chief Editor, Handling Editor, or System Admin)."
+          },
+          "response": []
+        },
+        {
+          "name": "Update or publish an Issue",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/journals/{{journal_id}}/issues/{{issue_id}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "journals",
+                "{{journal_id}}",
+                "issues",
+                "{{issue_id}}"
+              ]
+            },
+            "description": "Update an Issue's metadata or transition its status to published (Chief Editor or System Admin).",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"number\": 1,\n  \"title\": \"Issue 1: Distributed Systems & AI\",\n  \"status\": \"published\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Move accepted manuscript into production",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/manuscripts/{{manuscript_id}}/production",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "manuscripts",
+                "{{manuscript_id}}",
+                "production"
+              ]
+            },
+            "description": "Transition an accepted manuscript to production and optionally assign its target Issue and page range.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"note\": \"Moving manuscript to copyediting and camera-ready typesetting.\",\n  \"issue_id\": {{issue_id}},\n  \"page_range\": \"1-18\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Update production issue and page range",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/manuscripts/{{manuscript_id}}/production",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "manuscripts",
+                "{{manuscript_id}}",
+                "production"
+              ]
+            },
+            "description": "Assign or update target Issue ID and page range for a manuscript currently in production.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"issue_id\": {{issue_id}},\n  \"page_range\": \"19-36\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Upload camera-ready PDF version (production)",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/manuscripts/{{manuscript_id}}/versions",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "manuscripts",
+                "{{manuscript_id}}",
+                "versions"
+              ]
+            },
+            "description": "Upload the finalized camera-ready typeset PDF while the manuscript is in production (assigned Handling Editor, Chief Editor, or System Admin). Uses POST /api/v1/manuscripts/{manuscript_id}/versions.",
+            "body": {
+              "mode": "formdata",
+              "formdata": [
+                {
+                  "key": "file",
+                  "type": "file",
+                  "src": "",
+                  "description": "Final camera-ready typeset PDF file."
+                },
+                {
+                  "key": "response_to_reviewers",
+                  "type": "text",
+                  "value": "",
+                  "description": "Leave blank for camera-ready production uploads."
+                }
+              ]
+            }
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "if (pm.response.code >= 200 && pm.response.code < 300) {",
+                  "  const json = pm.response.json();",
+                  "  if (json && json.version_number !== undefined) {",
+                  "    pm.collectionVariables.set(\"version_number\", String(json.version_number));",
+                  "    pm.environment.set(\"version_number\", String(json.version_number));",
+                  "  }",
+                  "}"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Publish manuscript and mint unique DOI",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/manuscripts/{{manuscript_id}}/publish",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "manuscripts",
+                "{{manuscript_id}}",
+                "publish"
+              ]
+            },
+            "description": "Publish a manuscript from production, mint a unique deterministic DOI under the journal's doi_prefix, and enforce APC settlement (or audited Chief Editor override).",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"note\": \"Final proofs approved; publishing open-access article.\",\n  \"issue_id\": {{issue_id}},\n  \"page_range\": \"19-36\",\n  \"override_reason\": null\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        }
+      ]
+    },
+    {
+      "name": "12 - Public Reader, Citations & Indexing",
+      "item": [
+        {
+          "name": "Browse published volumes and issues (public)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/public/journals/{{journal_slug}}/volumes",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "public",
+                "journals",
+                "{{journal_slug}}",
+                "volumes"
+              ]
+            },
+            "description": "Public open-access endpoint listing published volumes and published issues for an active journal.",
+            "auth": {
+              "type": "noauth"
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "View published issue table of contents (public)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/public/journals/{{journal_slug}}/issues/{{issue_id}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "public",
+                "journals",
+                "{{journal_slug}}",
+                "issues",
+                "{{issue_id}}"
+              ]
+            },
+            "description": "Public open-access endpoint returning a published issue's table of contents and published articles.",
+            "auth": {
+              "type": "noauth"
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Search published open-access articles (public)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/public/articles?page=1&page_size=20",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "public",
+                "articles"
+              ],
+              "query": [
+                {
+                  "key": "q",
+                  "value": "",
+                  "description": "Optional keyword search across title, abstract, keywords, or DOI.",
+                  "disabled": true
+                },
+                {
+                  "key": "journal_slug",
+                  "value": "",
+                  "description": "Optional filter by journal slug.",
+                  "disabled": true
+                },
+                {
+                  "key": "year",
+                  "value": "",
+                  "description": "Optional filter by publication year.",
+                  "disabled": true
+                },
+                {
+                  "key": "page",
+                  "value": "1",
+                  "description": "1-based page number."
+                },
+                {
+                  "key": "page_size",
+                  "value": "20",
+                  "description": "Items per page (1-100)."
+                }
+              ]
+            },
+            "description": "Public full-text and metadata search across published open-access articles.",
+            "auth": {
+              "type": "noauth"
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "View published article bibliographic metadata (public)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/public/articles/{{manuscript_id}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "public",
+                "articles",
+                "{{manuscript_id}}"
+              ]
+            },
+            "description": "Public endpoint returning full bibliographic metadata, DOI, co-authors, and view/download metrics for a published article (increments view count).",
+            "auth": {
+              "type": "noauth"
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Read server-rendered HTML article view (public)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/public/articles/{{manuscript_id}}/html",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "public",
+                "articles",
+                "{{manuscript_id}}",
+                "html"
+              ]
+            },
+            "description": "Public endpoint returning an auto-generated semantic HTML5 reading view of a published article.",
+            "auth": {
+              "type": "noauth"
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Download published open-access article PDF (public)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/public/articles/{{manuscript_id}}/pdf",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "public",
+                "articles",
+                "{{manuscript_id}}",
+                "pdf"
+              ]
+            },
+            "description": "Public endpoint streaming the final published PDF of an open-access article (increments download count).",
+            "auth": {
+              "type": "noauth"
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Export citation via format query parameter (public)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/public/articles/{{manuscript_id}}/citation?format=bibtex",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "public",
+                "articles",
+                "{{manuscript_id}}",
+                "citation"
+              ],
+              "query": [
+                {
+                  "key": "format",
+                  "value": "bibtex",
+                  "description": "Citation format: bibtex, ris, or csl-json."
+                }
+              ]
+            },
+            "description": "Export citation metadata for a published article using ?format=bibtex|ris|csl-json.",
+            "auth": {
+              "type": "noauth"
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Export citation as BibTeX (public)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/public/articles/{{manuscript_id}}/citation/{{citation_format}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "public",
+                "articles",
+                "{{manuscript_id}}",
+                "citation",
+                "{{citation_format}}"
+              ]
+            },
+            "description": "Export citation metadata via the dedicated format path (defaults to bibtex; set citation_format to bibtex, ris, or csl-json).",
+            "auth": {
+              "type": "noauth"
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Export citation as RIS (public)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/public/articles/{{manuscript_id}}/citation/ris",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "public",
+                "articles",
+                "{{manuscript_id}}",
+                "citation",
+                "ris"
+              ]
+            },
+            "description": "Export citation metadata for a published article in RIS (Research Information Systems) format.",
+            "auth": {
+              "type": "noauth"
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Export citation as CSL-JSON (public)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/public/articles/{{manuscript_id}}/citation/csl-json",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "public",
+                "articles",
+                "{{manuscript_id}}",
+                "citation",
+                "csl-json"
+              ]
+            },
+            "description": "Export citation metadata for a published article in Citation Style Language JSON (CSL-JSON) format.",
+            "auth": {
+              "type": "noauth"
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Harvest published article metadata feed (public)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/indexing/articles?page=1&page_size=20",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "indexing",
+                "articles"
+              ],
+              "query": [
+                {
+                  "key": "journal_slug",
+                  "value": "",
+                  "description": "Optional filter by journal slug.",
+                  "disabled": true
+                },
+                {
+                  "key": "from_date",
+                  "value": "",
+                  "description": "Optional inclusive start date (YYYY-MM-DD or ISO-8601).",
+                  "disabled": true
+                },
+                {
+                  "key": "until_date",
+                  "value": "",
+                  "description": "Optional inclusive end date (YYYY-MM-DD or ISO-8601).",
+                  "disabled": true
+                },
+                {
+                  "key": "page",
+                  "value": "1",
+                  "description": "1-based page number."
+                },
+                {
+                  "key": "page_size",
+                  "value": "20",
+                  "description": "Items per page (1-100)."
+                }
+              ]
+            },
+            "description": "Public OAI-PMH / Crossref-style JSON harvesting feed of published articles with journal and date-range filters.",
+            "auth": {
+              "type": "noauth"
+            }
+          },
+          "response": []
+        }
+      ]
+    },
+    {
+      "name": "13 - APC Fees & Invoicing",
+      "item": [
+        {
+          "name": "Retrieve manuscript's APC invoice",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/manuscripts/{{manuscript_id}}/apc-invoice",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "manuscripts",
+                "{{manuscript_id}}",
+                "apc-invoice"
+              ]
+            },
+            "description": "Return the Article Processing Charge (APC) invoice associated with a manuscript (author, Chief Editor, Handling Editor, or System Admin)."
+          },
+          "response": []
+        },
+        {
+          "name": "Manually issue APC invoice for accepted manuscript",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/manuscripts/{{manuscript_id}}/apc-invoice",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "manuscripts",
+                "{{manuscript_id}}",
+                "apc-invoice"
+              ]
+            },
+            "description": "Manually issue an APC invoice for an accepted or in-production manuscript (Chief Editor or System Admin). Automatically saves invoice_id.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"amount_cents\": 120000,\n  \"currency\": \"USD\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "if (pm.response.code >= 200 && pm.response.code < 300) {",
+                  "  const json = pm.response.json();",
+                  "  if (json && json.id !== undefined) {",
+                  "    pm.collectionVariables.set(\"invoice_id\", String(json.id));",
+                  "    pm.environment.set(\"invoice_id\", String(json.id));",
+                  "  }",
+                  "}"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "List all APC invoices for a journal",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/journals/{{journal_id}}/apc-invoices?page=1&page_size=20",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "journals",
+                "{{journal_id}}",
+                "apc-invoices"
+              ],
+              "query": [
+                {
+                  "key": "status",
+                  "value": "",
+                  "description": "Optional filter by invoice status (pending, paid, waived, refunded).",
+                  "disabled": true
+                },
+                {
+                  "key": "page",
+                  "value": "1",
+                  "description": "1-based page number."
+                },
+                {
+                  "key": "page_size",
+                  "value": "20",
+                  "description": "Items per page (1-100)."
+                }
+              ]
+            },
+            "description": "List paginated APC invoices across a journal with optional status filtering (Chief Editor or System Admin)."
+          },
+          "response": []
+        },
+        {
+          "name": "Retrieve APC invoice by ID",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/apc-invoices/{{invoice_id}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "apc-invoices",
+                "{{invoice_id}}"
+              ]
+            },
+            "description": "Inspect a specific APC invoice by its invoice ID."
+          },
+          "response": []
+        },
+        {
+          "name": "Pay APC invoice (simulated payment)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/apc-invoices/{{invoice_id}}/pay",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "apc-invoices",
+                "{{invoice_id}}",
+                "pay"
+              ]
+            },
+            "description": "Submit a deterministic simulated APC payment via PaymentAdapter and generate a receipt number (author, Chief Editor, or System Admin).",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"note\": \"Paid via institutional open-access grant.\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Retrieve APC payment receipt",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/apc-invoices/{{invoice_id}}/receipt",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "apc-invoices",
+                "{{invoice_id}}",
+                "receipt"
+              ]
+            },
+            "description": "Retrieve the structured payment receipt for a paid APC invoice."
+          },
+          "response": []
+        },
+        {
+          "name": "Submit APC fee waiver request (author)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/apc-invoices/{{invoice_id}}/waiver-request",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "apc-invoices",
+                "{{invoice_id}}",
+                "waiver-request"
+              ]
+            },
+            "description": "Allow the submitting author to submit a documented fee waiver request on a pending APC invoice.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"reason\": \"Early-career researcher from an institution without open-access APC funding.\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Approve APC fee waiver",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/apc-invoices/{{invoice_id}}/waive",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "apc-invoices",
+                "{{invoice_id}}",
+                "waive"
+              ]
+            },
+            "description": "Approve an APC fee waiver and mark the invoice as waived (Chief Editor or System Admin).",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"waiver_reason\": \"Approved under editorial open-access equity waiver policy.\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Issue simulated APC refund",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/apc-invoices/{{invoice_id}}/refund",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "apc-invoices",
+                "{{invoice_id}}",
+                "refund"
+              ]
+            },
+            "description": "Issue a deterministic simulated refund for a paid APC invoice (Chief Editor or System Admin).",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"refund_reason\": \"Duplicate institutional billing adjustment.\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        }
+      ]
+    },
+    {
+      "name": "14 - Notifications",
+      "item": [
+        {
+          "name": "List authenticated user's notifications",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/notifications?page=1&page_size=20",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "notifications"
+              ],
+              "query": [
+                {
+                  "key": "unread_only",
+                  "value": "false",
+                  "description": "Set true to return only unread notifications.",
+                  "disabled": true
+                },
+                {
+                  "key": "page",
+                  "value": "1",
+                  "description": "1-based page number."
+                },
+                {
+                  "key": "page_size",
+                  "value": "20",
+                  "description": "Items per page (1-100)."
+                }
+              ]
+            },
+            "description": "Return paginated in-app workflow notifications for the currently authenticated user."
+          },
+          "response": []
+        },
+        {
+          "name": "Mark all unread notifications as read",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/notifications/read-all",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "notifications",
+                "read-all"
+              ]
+            },
+            "description": "Mark every unread in-app notification for the authenticated user as read."
+          },
+          "response": []
+        },
+        {
+          "name": "Mark a single notification as read",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/notifications/{{notification_id}}/read",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "notifications",
+                "{{notification_id}}",
+                "read"
+              ]
+            },
+            "description": "Mark a specific in-app notification belonging to the authenticated user as read."
+          },
+          "response": []
+        }
+      ]
+    }
+  ]
+}

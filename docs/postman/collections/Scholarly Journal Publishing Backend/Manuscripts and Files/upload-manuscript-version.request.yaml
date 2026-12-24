@@ -1,19 +1,31 @@
 $kind: http-request
 name: Upload a new manuscript PDF version
+description: 'Upload a validated PDF as the next sequential immutable version (v1, v2, ...), extract text locally, and run automated technical checks. Also used by editors during production to upload a camera-ready PDF.'
 order: 5000
 method: POST
 url: '{{baseUrl}}/api/v1/manuscripts/{{manuscript_id}}/versions'
 pathVariables:
   - key: manuscript_id
-    value: '1'
+    value: '{{manuscript_id}}'
 body:
   type: formdata
   content:
     - key: file
       type: file
       src: ''
-      description: Manuscript PDF file
+      description: 'Manuscript PDF file.'
     - key: response_to_reviewers
       type: text
       value: ''
-      description: Optional response-to-reviewers letter
+      description: 'Optional response-to-reviewers letter for revised uploads.'
+scripts:
+  - type: afterResponse
+    language: text/javascript
+    code: |-
+      if (pm.response.code >= 200 && pm.response.code < 300) {
+        const json = pm.response.json();
+        if (json && json.version_number !== undefined) {
+          pm.collectionVariables.set("version_number", String(json.version_number));
+          pm.environment.set("version_number", String(json.version_number));
+        }
+      }

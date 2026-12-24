@@ -1,0 +1,29 @@
+$kind: http-request
+name: Invite an eligible Handling Editor to a manuscript
+description: 'Manually invite an eligible Handling Editor to manage a manuscript (Chief Editor or System Admin). Automatically saves editor_invitation_id.'
+order: 3000
+method: POST
+url: '{{baseUrl}}/api/v1/manuscripts/{{manuscript_id}}/editor-invitations'
+pathVariables:
+  - key: manuscript_id
+    value: '{{manuscript_id}}'
+headers:
+  Content-Type: application/json
+body:
+  type: json
+  content: |-
+    {
+      "editor_id": {{editor_id}},
+      "due_at": "2027-01-15T23:59:59Z"
+    }
+scripts:
+  - type: afterResponse
+    language: text/javascript
+    code: |-
+      if (pm.response.code >= 200 && pm.response.code < 300) {
+        const json = pm.response.json();
+        if (json && json.id !== undefined) {
+          pm.collectionVariables.set("editor_invitation_id", String(json.id));
+          pm.environment.set("editor_invitation_id", String(json.id));
+        }
+      }

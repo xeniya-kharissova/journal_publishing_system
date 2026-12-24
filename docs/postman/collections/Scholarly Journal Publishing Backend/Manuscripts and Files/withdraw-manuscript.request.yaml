@@ -1,16 +1,17 @@
 $kind: http-request
 name: Withdraw own manuscript prior to publication
+description: 'Allow the submitting author to withdraw a non-published, non-rejected manuscript.'
 order: 9000
 method: POST
 url: '{{baseUrl}}/api/v1/manuscripts/{{manuscript_id}}/withdraw'
 pathVariables:
   - key: manuscript_id
-    value: '1'
+    value: '{{manuscript_id}}'
 headers:
   Content-Type: application/json
 body:
   type: json
   content: |-
     {
-      "note": "Withdrawing due to ongoing revisions."
+      "note": "Withdrawing submission to incorporate additional experimental datasets."
     }

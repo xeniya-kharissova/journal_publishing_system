@@ -1,0 +1,14 @@
+$kind: http-request
+name: List all journals including inactive (System Admin)
+description: 'Return a paginated list of all journals on the platform including deactivated ones (System Admin only).'
+order: 1000
+method: GET
+url: '{{baseUrl}}/api/v1/admin/journals?page=1&page_size=20'
+queryParams:
+  - key: page
+    value: '1'
+  - key: page_size
+    value: '20'
+  - key: is_active
+    value: 'true'
+    disabled: true

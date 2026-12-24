@@ -1,0 +1,9 @@
+$kind: http-request
+name: Retrieve manuscript's APC invoice
+description: 'Return the Article Processing Charge (APC) invoice associated with a manuscript (author, Chief Editor, Handling Editor, or System Admin).'
+order: 1000
+method: GET
+url: '{{baseUrl}}/api/v1/manuscripts/{{manuscript_id}}/apc-invoice'
+pathVariables:
+  - key: manuscript_id
+    value: '{{manuscript_id}}'

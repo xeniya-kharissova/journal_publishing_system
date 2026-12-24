@@ -1,8 +1,9 @@
 $kind: http-request
 name: List editorial decisions for a manuscript
+description: 'Return chronological editorial decision records across review rounds for the author, editors, or System Admin.'
 order: 2000
 method: GET
 url: '{{baseUrl}}/api/v1/manuscripts/{{manuscript_id}}/decisions'
 pathVariables:
   - key: manuscript_id
-    value: '1'
+    value: '{{manuscript_id}}'

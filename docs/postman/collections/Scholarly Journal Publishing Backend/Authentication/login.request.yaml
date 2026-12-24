@@ -1,5 +1,6 @@
 $kind: http-request
 name: Log in with email and password
+description: 'Authenticate an active user and obtain JWT access and refresh tokens. Automatically stores accessToken and refreshToken in Postman variables. Seeded accounts use password DemoPassword123! (e.g., admin@journal-platform.org, chief.cs@journal-platform.org, editor.cs@journal-platform.org, reviewer1@uni-alpha.edu, author1@uni-delta.edu).'
 order: 2000
 method: POST
 url: '{{baseUrl}}/api/v1/auth/login'
@@ -11,14 +12,21 @@ body:
   type: json
   content: |-
     {
-      "email": "user@example.com",
-      "password": "password123"
+      "email": "{{author_email}}",
+      "password": "{{demo_password}}"
     }
 scripts:
   - type: afterResponse
     language: text/javascript
     code: |-
-      const json = pm.response.json();
-      if (json.access_token) {
-        pm.collectionVariables.set("accessToken", json.access_token);
+      if (pm.response.code >= 200 && pm.response.code < 300) {
+        const json = pm.response.json();
+        if (json.access_token) {
+          pm.collectionVariables.set("accessToken", json.access_token);
+          pm.environment.set("accessToken", json.access_token);
+        }
+        if (json.refresh_token) {
+          pm.collectionVariables.set("refreshToken", json.refresh_token);
+          pm.environment.set("refreshToken", json.refresh_token);
+        }
       }

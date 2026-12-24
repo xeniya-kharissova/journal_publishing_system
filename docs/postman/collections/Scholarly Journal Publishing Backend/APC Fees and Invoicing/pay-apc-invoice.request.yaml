@@ -1,0 +1,17 @@
+$kind: http-request
+name: Pay APC invoice (simulated payment)
+description: 'Submit a deterministic simulated APC payment via PaymentAdapter and generate a receipt number (author, Chief Editor, or System Admin).'
+order: 5000
+method: POST
+url: '{{baseUrl}}/api/v1/apc-invoices/{{invoice_id}}/pay'
+pathVariables:
+  - key: invoice_id
+    value: '{{invoice_id}}'
+headers:
+  Content-Type: application/json
+body:
+  type: json
+  content: |-
+    {
+      "note": "Paid via institutional open-access grant."
+    }

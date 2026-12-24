@@ -1,18 +1,33 @@
 $kind: http-request
 name: Update a manuscript draft
+description: 'Update metadata and ordered co-authors of a manuscript while it is still in draft status.'
 order: 4000
 method: PATCH
 url: '{{baseUrl}}/api/v1/manuscripts/{{manuscript_id}}'
 pathVariables:
   - key: manuscript_id
-    value: '1'
+    value: '{{manuscript_id}}'
 headers:
   Content-Type: application/json
 body:
   type: json
   content: |-
     {
-      "title": "Updated Manuscript Title",
-      "abstract": "Updated abstract text.",
-      "keywords": ["updated", "keywords"]
+      "title": "Reproducible Benchmarks for Distributed Consensus in Edge Networks (Revised Draft)",
+      "abstract": "Updated abstract summarizing evaluation methodology and reproducibility artifacts.",
+      "keywords": [
+        "distributed systems",
+        "consensus",
+        "reproducibility"
+      ],
+      "subject_area": "Computer Science",
+      "co_authors": [
+        {
+          "full_name": "Dr. Hannah Brooks",
+          "email": "author1@uni-delta.edu",
+          "affiliation": "University of Delta",
+          "orcid": "0000-0002-1825-0097",
+          "is_corresponding": true
+        }
+      ]
     }

@@ -1,11 +1,12 @@
 $kind: http-request
 name: List journal members
+description: 'List paginated per-journal role assignments, optionally filtered by role (Chief Editor, Handling Editor, or System Admin).'
 order: 7000
 method: GET
 url: '{{baseUrl}}/api/v1/journals/{{journal_id}}/members?page=1&page_size=20'
 pathVariables:
   - key: journal_id
-    value: '1'
+    value: '{{journal_id}}'
 queryParams:
   - key: page
     value: '1'

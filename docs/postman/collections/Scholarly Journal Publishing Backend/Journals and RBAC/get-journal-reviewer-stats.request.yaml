@@ -1,0 +1,9 @@
+$kind: http-request
+name: View per-reviewer workload and reliability statistics
+description: 'Return per-reviewer invitation counts, acceptance rate, completion rate, average turnaround, and active workload for the journal (Chief Editor, Handling Editor, or System Admin).'
+order: 15000
+method: GET
+url: '{{baseUrl}}/api/v1/journals/{{journal_id}}/reviewer-stats'
+pathVariables:
+  - key: journal_id
+    value: '{{journal_id}}'

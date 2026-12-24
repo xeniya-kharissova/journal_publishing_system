@@ -1,16 +1,22 @@
 $kind: http-request
-name: Activate or deactivate a user account
+name: Update user status, quotas, or availability (System Admin)
+description: 'Activate/deactivate a user account or adjust workload quotas and availability (System Admin only).'
 order: 3000
 method: PATCH
 url: '{{baseUrl}}/api/v1/admin/users/{{user_id}}'
 pathVariables:
   - key: user_id
-    value: '1'
+    value: '{{user_id}}'
 headers:
   Content-Type: application/json
 body:
   type: json
   content: |-
     {
-      "is_active": true
+      "is_active": true,
+      "max_active_reviews": 5,
+      "max_active_edits": 10,
+      "annual_edit_quota": 25,
+      "annual_review_quota": 15,
+      "is_available": true
     }

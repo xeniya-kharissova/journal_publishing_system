@@ -1,11 +1,12 @@
 $kind: http-request
 name: View journal editorial manuscript queue
+description: 'Return a paginated editorial queue of non-draft manuscripts in this journal. Handling Editors automatically see only manuscripts assigned to them.'
 order: 10000
 method: GET
 url: '{{baseUrl}}/api/v1/journals/{{journal_id}}/manuscripts?page=1&page_size=20'
 pathVariables:
   - key: journal_id
-    value: '1'
+    value: '{{journal_id}}'
 queryParams:
   - key: page
     value: '1'
@@ -16,4 +17,7 @@ queryParams:
     disabled: true
   - key: assigned_editor_id
     value: ''
+    disabled: true
+  - key: unassigned_only
+    value: 'false'
     disabled: true

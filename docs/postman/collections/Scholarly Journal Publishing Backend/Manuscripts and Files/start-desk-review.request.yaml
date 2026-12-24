@@ -1,16 +1,17 @@
 $kind: http-request
 name: Move submitted manuscript into desk review
+description: 'Transition a submitted manuscript to desk_review (assigned Handling Editor, Chief Editor, or System Admin).'
 order: 12000
 method: POST
 url: '{{baseUrl}}/api/v1/manuscripts/{{manuscript_id}}/desk-review'
 pathVariables:
   - key: manuscript_id
-    value: '1'
+    value: '{{manuscript_id}}'
 headers:
   Content-Type: application/json
 body:
   type: json
   content: |-
     {
-      "note": "Starting desk review."
+      "note": "Beginning initial editorial scope and formatting check."
     }

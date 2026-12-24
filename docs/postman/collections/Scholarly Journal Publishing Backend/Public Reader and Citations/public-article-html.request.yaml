@@ -1,0 +1,11 @@
+$kind: http-request
+name: Read server-rendered HTML article view (public)
+description: 'Public endpoint returning an auto-generated semantic HTML5 reading view of a published article.'
+order: 5000
+method: GET
+url: '{{baseUrl}}/api/v1/public/articles/{{manuscript_id}}/html'
+auth:
+  type: noauth
+pathVariables:
+  - key: manuscript_id
+    value: '{{manuscript_id}}'

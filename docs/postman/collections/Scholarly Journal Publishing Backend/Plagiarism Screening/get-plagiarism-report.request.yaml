@@ -1,0 +1,9 @@
+$kind: http-request
+name: Inspect a single plagiarism screening report
+description: 'Inspect full details, similarity score, and matched excerpts of a plagiarism screening report.'
+order: 3000
+method: GET
+url: '{{baseUrl}}/api/v1/plagiarism-reports/{{report_id}}'
+pathVariables:
+  - key: report_id
+    value: '{{report_id}}'

@@ -1,5 +1,6 @@
 $kind: http-request
 name: Register a new user account
+description: 'Public endpoint to create a new platform user account with Argon2 password hashing and trigger email verification.'
 order: 1000
 method: POST
 url: '{{baseUrl}}/api/v1/auth/register'
@@ -11,8 +12,19 @@ body:
   type: json
   content: |-
     {
-      "email": "user@example.com",
-      "password": "password123",
-      "full_name": "John Doe",
-      "affiliation": "University of Example"
+      "email": "new.researcher@uni-example.edu",
+      "password": "DemoPassword123!",
+      "full_name": "Dr. Jordan Taylor",
+      "affiliation": "Department of Computer Science, Example University"
     }
+scripts:
+  - type: afterResponse
+    language: text/javascript
+    code: |-
+      if (pm.response.code >= 200 && pm.response.code < 300) {
+        const json = pm.response.json();
+        if (json && json.id !== undefined) {
+          pm.collectionVariables.set("user_id", String(json.id));
+          pm.environment.set("user_id", String(json.id));
+        }
+      }

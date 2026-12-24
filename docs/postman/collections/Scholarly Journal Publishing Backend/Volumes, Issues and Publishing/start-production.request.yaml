@@ -1,0 +1,19 @@
+$kind: http-request
+name: Move accepted manuscript into production
+description: 'Transition an accepted manuscript to production and optionally assign its target Issue and page range.'
+order: 7000
+method: POST
+url: '{{baseUrl}}/api/v1/manuscripts/{{manuscript_id}}/production'
+pathVariables:
+  - key: manuscript_id
+    value: '{{manuscript_id}}'
+headers:
+  Content-Type: application/json
+body:
+  type: json
+  content: |-
+    {
+      "note": "Moving manuscript to copyediting and camera-ready typesetting.",
+      "issue_id": {{issue_id}},
+      "page_range": "1-18"
+    }

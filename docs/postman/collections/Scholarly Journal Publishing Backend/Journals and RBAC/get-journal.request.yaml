@@ -1,5 +1,6 @@
 $kind: http-request
-name: "Inspect a journal's public metadata and policies"
+name: Inspect a journal's public metadata
+description: 'Public endpoint returning a journal''s metadata, ISSN, DOI prefix, APC settings, and workflow policies.'
 order: 3000
 method: GET
 url: '{{baseUrl}}/api/v1/journals/{{journal_id}}'
@@ -7,4 +8,4 @@ auth:
   type: noauth
 pathVariables:
   - key: journal_id
-    value: '1'
+    value: '{{journal_id}}'
