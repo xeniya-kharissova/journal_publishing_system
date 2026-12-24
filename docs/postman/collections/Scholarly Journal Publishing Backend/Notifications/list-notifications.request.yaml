@@ -1,0 +1,14 @@
+$kind: http-request
+name: List authenticated user's notifications
+description: 'Return paginated in-app workflow notifications for the currently authenticated user.'
+order: 1000
+method: GET
+url: '{{baseUrl}}/api/v1/notifications?page=1&page_size=20'
+queryParams:
+  - key: unread_only
+    value: 'false'
+    disabled: true
+  - key: page
+    value: '1'
+  - key: page_size
+    value: '20'

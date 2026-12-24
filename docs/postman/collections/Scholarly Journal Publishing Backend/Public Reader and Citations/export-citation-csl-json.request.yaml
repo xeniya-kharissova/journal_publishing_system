@@ -1,0 +1,11 @@
+$kind: http-request
+name: Export citation as CSL-JSON (public)
+description: 'Export citation metadata for a published article in Citation Style Language JSON (CSL-JSON) format.'
+order: 8200
+method: GET
+url: '{{baseUrl}}/api/v1/public/articles/{{manuscript_id}}/citation/csl-json'
+auth:
+  type: noauth
+pathVariables:
+  - key: manuscript_id
+    value: '{{manuscript_id}}'

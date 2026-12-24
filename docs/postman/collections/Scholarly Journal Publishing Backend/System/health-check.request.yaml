@@ -1,5 +1,6 @@
 $kind: http-request
 name: Service health check
+description: 'Public liveness check returning service name, version, and healthy status.'
 order: 1000
 method: GET
 url: '{{baseUrl}}/health'

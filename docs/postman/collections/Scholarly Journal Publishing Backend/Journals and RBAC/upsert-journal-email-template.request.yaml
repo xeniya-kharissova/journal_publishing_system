@@ -1,0 +1,21 @@
+$kind: http-request
+name: Customize a per-journal email template
+description: 'Create or update a custom subject and body template for one of the 17 supported workflow event types (Chief Editor or System Admin).'
+order: 12000
+method: PUT
+url: '{{baseUrl}}/api/v1/journals/{{journal_id}}/email-templates/{{event_type}}'
+pathVariables:
+  - key: journal_id
+    value: '{{journal_id}}'
+  - key: event_type
+    value: '{{event_type}}'
+headers:
+  Content-Type: application/json
+body:
+  type: json
+  content: |-
+    {
+      "subject_template": "[{journal_title}] New Submission Received (#{manuscript_id})",
+      "body_template": "Manuscript #{manuscript_id} (\"{manuscript_title}\") has been submitted to {journal_title} and is awaiting editorial screening.",
+      "is_active": true
+    }

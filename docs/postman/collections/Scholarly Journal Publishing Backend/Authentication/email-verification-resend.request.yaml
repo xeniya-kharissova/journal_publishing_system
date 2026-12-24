@@ -1,0 +1,6 @@
+$kind: http-request
+name: Resend email verification token
+description: 'Issue a fresh email verification token for the currently authenticated unverified user.'
+order: 8000
+method: POST
+url: '{{baseUrl}}/api/v1/auth/email-verification/resend'

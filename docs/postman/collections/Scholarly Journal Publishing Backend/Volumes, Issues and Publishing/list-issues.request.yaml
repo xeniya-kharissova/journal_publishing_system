@@ -1,0 +1,11 @@
+$kind: http-request
+name: List Issues within a Volume
+description: 'List all Issues belonging to a specific Volume (Chief Editor, Handling Editor, or System Admin).'
+order: 5000
+method: GET
+url: '{{baseUrl}}/api/v1/journals/{{journal_id}}/volumes/{{volume_id}}/issues'
+pathVariables:
+  - key: journal_id
+    value: '{{journal_id}}'
+  - key: volume_id
+    value: '{{volume_id}}'

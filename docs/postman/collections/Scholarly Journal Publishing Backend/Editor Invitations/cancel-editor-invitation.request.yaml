@@ -1,0 +1,9 @@
+$kind: http-request
+name: Cancel a pending Handling Editor invitation
+description: 'Cancel a pending Handling Editor invitation before acceptance (Chief Editor or System Admin).'
+order: 5000
+method: POST
+url: '{{baseUrl}}/api/v1/editor-invitations/{{editor_invitation_id}}/cancel'
+pathVariables:
+  - key: editor_invitation_id
+    value: '{{editor_invitation_id}}'

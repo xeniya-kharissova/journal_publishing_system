@@ -1,0 +1,17 @@
+$kind: http-request
+name: Approve APC fee waiver
+description: 'Approve an APC fee waiver and mark the invoice as waived (Chief Editor or System Admin).'
+order: 8000
+method: POST
+url: '{{baseUrl}}/api/v1/apc-invoices/{{invoice_id}}/waive'
+pathVariables:
+  - key: invoice_id
+    value: '{{invoice_id}}'
+headers:
+  Content-Type: application/json
+body:
+  type: json
+  content: |-
+    {
+      "waiver_reason": "Approved under editorial open-access equity waiver policy."
+    }

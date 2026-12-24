@@ -1,0 +1,13 @@
+$kind: http-request
+name: List automated technical check reports
+description: 'Return automated PDF validation reports (page count, word count, abstract/references checks, formatting status) for a manuscript.'
+order: 15000
+method: GET
+url: '{{baseUrl}}/api/v1/manuscripts/{{manuscript_id}}/technical-checks'
+pathVariables:
+  - key: manuscript_id
+    value: '{{manuscript_id}}'
+queryParams:
+  - key: version_number
+    value: ''
+    disabled: true

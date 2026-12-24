@@ -1,0 +1,13 @@
+$kind: http-request
+name: Search active users
+description: 'Search active platform users by name, email, or affiliation (Chief Editor or System Admin).'
+order: 5000
+method: GET
+url: '{{baseUrl}}/api/v1/users/search?q=reviewer&page=1&page_size=20'
+queryParams:
+  - key: q
+    value: 'reviewer'
+  - key: page
+    value: '1'
+  - key: page_size
+    value: '20'

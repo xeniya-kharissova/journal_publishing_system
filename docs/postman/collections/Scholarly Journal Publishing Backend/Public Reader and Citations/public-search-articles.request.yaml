@@ -1,0 +1,22 @@
+$kind: http-request
+name: Search published open-access articles (public)
+description: 'Public full-text and metadata search across published open-access articles.'
+order: 3000
+method: GET
+url: '{{baseUrl}}/api/v1/public/articles?page=1&page_size=20'
+auth:
+  type: noauth
+queryParams:
+  - key: q
+    value: ''
+    disabled: true
+  - key: journal_slug
+    value: ''
+    disabled: true
+  - key: year
+    value: ''
+    disabled: true
+  - key: page
+    value: '1'
+  - key: page_size
+    value: '20'

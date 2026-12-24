@@ -1,0 +1,13 @@
+$kind: http-request
+name: Export citation as BibTeX (public)
+description: 'Export citation metadata via the dedicated format path (defaults to bibtex; set citation_format to bibtex, ris, or csl-json).'
+order: 8000
+method: GET
+url: '{{baseUrl}}/api/v1/public/articles/{{manuscript_id}}/citation/{{citation_format}}'
+auth:
+  type: noauth
+pathVariables:
+  - key: manuscript_id
+    value: '{{manuscript_id}}'
+  - key: citation_format
+    value: 'bibtex'

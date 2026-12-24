@@ -1,0 +1,8 @@
+$kind: http-request
+name: Production readiness probe
+description: 'Public readiness probe verifying database connectivity, Alembic migration head, and writable storage directory.'
+order: 2000
+method: GET
+url: '{{baseUrl}}/ready'
+auth:
+  type: noauth

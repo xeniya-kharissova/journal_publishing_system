@@ -1,8 +1,9 @@
 $kind: http-request
 name: Inspect a single review invitation
+description: 'Return details of a single review invitation for the invited reviewer, editors, or System Admin.'
 order: 5000
 method: GET
 url: '{{baseUrl}}/api/v1/review-invitations/{{invitation_id}}'
 pathVariables:
   - key: invitation_id
-    value: '1'
+    value: '{{invitation_id}}'

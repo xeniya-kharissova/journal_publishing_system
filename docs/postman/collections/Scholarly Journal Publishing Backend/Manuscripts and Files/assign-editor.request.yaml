@@ -1,16 +1,17 @@
 $kind: http-request
-name: Assign a Handling Editor
+name: Assign a Handling Editor directly
+description: 'Directly assign an eligible Handling Editor or Chief Editor to a manuscript (Chief Editor or System Admin).'
 order: 11000
 method: POST
 url: '{{baseUrl}}/api/v1/manuscripts/{{manuscript_id}}/assign-editor'
 pathVariables:
   - key: manuscript_id
-    value: '1'
+    value: '{{manuscript_id}}'
 headers:
   Content-Type: application/json
 body:
   type: json
   content: |-
     {
-      "editor_id": 2
+      "editor_id": {{editor_id}}
     }

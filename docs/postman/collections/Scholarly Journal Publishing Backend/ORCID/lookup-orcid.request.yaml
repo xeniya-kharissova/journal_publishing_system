@@ -1,0 +1,9 @@
+$kind: http-request
+name: Validate ORCID iD and look up researcher metadata
+description: 'Validate an ORCID iD checksum (ISO 7064 Mod 11-2) and fetch public researcher metadata via the configured OrcidAdapter.'
+order: 1000
+method: GET
+url: '{{baseUrl}}/api/v1/orcid/{{orcid}}'
+pathVariables:
+  - key: orcid
+    value: '{{orcid}}'

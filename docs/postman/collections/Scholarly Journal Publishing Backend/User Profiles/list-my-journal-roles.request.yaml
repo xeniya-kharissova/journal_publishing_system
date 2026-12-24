@@ -1,0 +1,6 @@
+$kind: http-request
+name: List authenticated user's journal roles
+description: 'Return all per-journal roles held by the currently authenticated user across active journals.'
+order: 3000
+method: GET
+url: '{{baseUrl}}/api/v1/users/me/journal-roles'

@@ -1,5 +1,6 @@
 $kind: http-request
-name: Browse active journals (public directory)
+name: Browse active journals (public)
+description: 'Public paginated directory of active scholarly journals and their policies.'
 order: 1000
 method: GET
 url: '{{baseUrl}}/api/v1/journals?page=1&page_size=20'

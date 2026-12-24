@@ -1,0 +1,11 @@
+$kind: http-request
+name: Export citation as RIS (public)
+description: 'Export citation metadata for a published article in RIS (Research Information Systems) format.'
+order: 8100
+method: GET
+url: '{{baseUrl}}/api/v1/public/articles/{{manuscript_id}}/citation/ris'
+auth:
+  type: noauth
+pathVariables:
+  - key: manuscript_id
+    value: '{{manuscript_id}}'

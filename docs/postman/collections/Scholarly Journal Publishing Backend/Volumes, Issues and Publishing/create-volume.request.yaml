@@ -1,0 +1,30 @@
+$kind: http-request
+name: Create a journal Volume
+description: 'Create a new publication Volume for a journal (Chief Editor or System Admin). Automatically saves volume_id.'
+order: 1000
+method: POST
+url: '{{baseUrl}}/api/v1/journals/{{journal_id}}/volumes'
+pathVariables:
+  - key: journal_id
+    value: '{{journal_id}}'
+headers:
+  Content-Type: application/json
+body:
+  type: json
+  content: |-
+    {
+      "number": 12,
+      "year": 2026,
+      "title": "Volume 12 (2026)"
+    }
+scripts:
+  - type: afterResponse
+    language: text/javascript
+    code: |-
+      if (pm.response.code >= 200 && pm.response.code < 300) {
+        const json = pm.response.json();
+        if (json && json.id !== undefined) {
+          pm.collectionVariables.set("volume_id", String(json.id));
+          pm.environment.set("volume_id", String(json.id));
+        }
+      }

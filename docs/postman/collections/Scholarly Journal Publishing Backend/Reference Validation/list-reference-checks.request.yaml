@@ -1,0 +1,13 @@
+$kind: http-request
+name: List citation and reference validation reports
+description: 'Return stored citation and reference validation reports for a manuscript.'
+order: 2000
+method: GET
+url: '{{baseUrl}}/api/v1/manuscripts/{{manuscript_id}}/reference-checks'
+pathVariables:
+  - key: manuscript_id
+    value: '{{manuscript_id}}'
+queryParams:
+  - key: version_number
+    value: ''
+    disabled: true

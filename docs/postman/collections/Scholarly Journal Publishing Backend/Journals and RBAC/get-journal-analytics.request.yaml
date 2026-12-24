@@ -1,0 +1,13 @@
+$kind: http-request
+name: View journal submission and article analytics
+description: 'Return submission funnel counts, acceptance rate, median turnaround times, article views/downloads, and top published articles (Chief Editor or System Admin).'
+order: 14000
+method: GET
+url: '{{baseUrl}}/api/v1/journals/{{journal_id}}/analytics'
+pathVariables:
+  - key: journal_id
+    value: '{{journal_id}}'
+queryParams:
+  - key: top_limit
+    value: '10'
+    disabled: true

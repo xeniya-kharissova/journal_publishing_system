@@ -1,0 +1,13 @@
+$kind: http-request
+name: List plagiarism screening reports for a manuscript
+description: 'Return plagiarism screening reports recorded for a manuscript, optionally filtered by version number.'
+order: 2000
+method: GET
+url: '{{baseUrl}}/api/v1/manuscripts/{{manuscript_id}}/plagiarism-reports'
+pathVariables:
+  - key: manuscript_id
+    value: '{{manuscript_id}}'
+queryParams:
+  - key: version_number
+    value: ''
+    disabled: true

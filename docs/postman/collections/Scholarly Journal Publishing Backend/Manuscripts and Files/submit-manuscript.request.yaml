@@ -1,16 +1,17 @@
 $kind: http-request
-name: Submit a completed draft manuscript
+name: Submit a draft manuscript into editorial workflow
+description: 'Transition a draft manuscript with at least one uploaded PDF version to submitted status.'
 order: 8000
 method: POST
 url: '{{baseUrl}}/api/v1/manuscripts/{{manuscript_id}}/submit'
 pathVariables:
   - key: manuscript_id
-    value: '1'
+    value: '{{manuscript_id}}'
 headers:
   Content-Type: application/json
 body:
   type: json
   content: |-
     {
-      "note": "Submitting for peer review."
+      "note": "Initial submission ready for editorial screening."
     }

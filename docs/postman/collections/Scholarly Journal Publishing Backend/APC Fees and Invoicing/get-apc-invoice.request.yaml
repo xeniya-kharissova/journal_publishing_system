@@ -1,0 +1,9 @@
+$kind: http-request
+name: Retrieve APC invoice by ID
+description: 'Inspect a specific APC invoice by its invoice ID.'
+order: 4000
+method: GET
+url: '{{baseUrl}}/api/v1/apc-invoices/{{invoice_id}}'
+pathVariables:
+  - key: invoice_id
+    value: '{{invoice_id}}'

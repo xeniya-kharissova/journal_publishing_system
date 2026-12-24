@@ -1,11 +1,12 @@
 $kind: http-request
 name: Submit a structured peer review
+description: 'Submit 1-5 evaluation scores, recommendation, author comments, and optional confidential editor comments for an accepted invitation.'
 order: 8000
 method: POST
 url: '{{baseUrl}}/api/v1/review-invitations/{{invitation_id}}/review'
 pathVariables:
   - key: invitation_id
-    value: '1'
+    value: '{{invitation_id}}'
 headers:
   Content-Type: application/json
 body:
@@ -13,10 +14,10 @@ body:
   content: |-
     {
       "originality_score": 4,
-      "methodology_score": 4,
-      "clarity_score": 3,
+      "methodology_score": 5,
+      "clarity_score": 4,
       "significance_score": 4,
       "recommendation": "minor_revision",
-      "comments_to_author": "The paper is well-written but needs minor revisions.",
-      "confidential_comments_to_editor": "I recommend acceptance after minor revisions."
+      "comments_to_author": "Strong empirical methodology and clear presentation. Please expand Section 4 with baseline latency comparisons.",
+      "confidential_comments_to_editor": "Solid contribution suitable for acceptance after minor clarifications."
     }

@@ -1,5 +1,6 @@
 $kind: http-request
-name: "Update the authenticated user's profile"
+name: Update authenticated user's profile
+description: 'Partially update the authenticated user''s profile, ORCID iD, expertise keywords, workload quotas, or availability.'
 order: 2000
 method: PATCH
 url: '{{baseUrl}}/api/v1/users/me'
@@ -9,10 +10,18 @@ body:
   type: json
   content: |-
     {
-      "full_name": "Jane Doe",
-      "affiliation": "MIT",
-      "bio": "Researcher in distributed systems.",
-      "orcid": "0000-0000-0000-0000",
-      "expertise_keywords": ["distributed systems", "cloud computing"],
-      "max_active_reviews": 3
+      "full_name": "Dr. Hannah Brooks",
+      "affiliation": "University of Delta",
+      "bio": "Researcher in distributed systems and reproducible scholarly computing.",
+      "orcid": "{{orcid}}",
+      "expertise_keywords": [
+        "distributed systems",
+        "machine learning",
+        "reproducibility"
+      ],
+      "max_active_reviews": 5,
+      "max_active_edits": 10,
+      "annual_edit_quota": 24,
+      "annual_review_quota": 12,
+      "is_available": true
     }

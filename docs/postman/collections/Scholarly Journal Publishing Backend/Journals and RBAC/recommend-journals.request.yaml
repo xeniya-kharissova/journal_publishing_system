@@ -1,0 +1,23 @@
+$kind: http-request
+name: Recommend matching journals for a draft (public)
+description: 'Public TF-IDF + cosine similarity recommender ranking active journals by scope alignment with a manuscript''s title, abstract, and keywords.'
+order: 2500
+method: POST
+url: '{{baseUrl}}/api/v1/journals/recommend'
+auth:
+  type: noauth
+headers:
+  Content-Type: application/json
+body:
+  type: json
+  content: |-
+    {
+      "title": "Deterministic Consensus Protocols for Edge Machine Learning",
+      "abstract": "We propose a fault-tolerant distributed consensus mechanism for federated machine learning across resource-constrained edge clusters.",
+      "keywords": [
+        "distributed systems",
+        "consensus",
+        "machine learning",
+        "edge computing"
+      ]
+    }

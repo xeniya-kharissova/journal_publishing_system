@@ -1,11 +1,12 @@
 $kind: http-request
-name: List all review invitations for a manuscript
+name: List review invitations for a manuscript
+description: 'Return all review invitations across rounds for assigned/chief editors and System Admins.'
 order: 2000
 method: GET
 url: '{{baseUrl}}/api/v1/manuscripts/{{manuscript_id}}/invitations'
 pathVariables:
   - key: manuscript_id
-    value: '1'
+    value: '{{manuscript_id}}'
 queryParams:
   - key: review_round
     value: ''

@@ -1,17 +1,32 @@
 $kind: http-request
-name: Update or deactivate a journal (System Admin only)
+name: Update or deactivate a journal (System Admin)
+description: 'Update journal metadata, scope keywords, DOI prefix, APC configuration, or active status (System Admin only).'
 order: 4000
 method: PATCH
 url: '{{baseUrl}}/api/v1/journals/{{journal_id}}'
 pathVariables:
   - key: journal_id
-    value: '1'
+    value: '{{journal_id}}'
 headers:
   Content-Type: application/json
 body:
   type: json
   content: |-
     {
-      "title": "Updated Journal Title",
+      "title": "Journal of Computer Science Research",
+      "slug": "jcs-research",
+      "issn": "2049-3630",
+      "description": "Double-anonymous peer-reviewed journal for computer science and software systems.",
+      "scope_keywords": [
+        "computer science",
+        "distributed systems",
+        "machine learning",
+        "software engineering"
+      ],
+      "publisher_name": "Open Scholarly Press",
+      "doi_prefix": "10.9999",
+      "apc_enabled": true,
+      "apc_amount_cents": 120000,
+      "apc_currency": "USD",
       "is_active": true
     }

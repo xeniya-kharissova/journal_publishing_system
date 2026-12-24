@@ -1,16 +1,17 @@
 $kind: http-request
-name: Resubmit a revised manuscript
+name: Resubmit a revised manuscript for next round
+description: 'Transition a revision_requested manuscript with a newly uploaded PDF version back into under_review for the next review round.'
 order: 3000
 method: POST
 url: '{{baseUrl}}/api/v1/manuscripts/{{manuscript_id}}/resubmit'
 pathVariables:
   - key: manuscript_id
-    value: '1'
+    value: '{{manuscript_id}}'
 headers:
   Content-Type: application/json
 body:
   type: json
   content: |-
     {
-      "note": "Resubmitting with all requested revisions addressed."
+      "note": "Uploaded revised manuscript addressing all reviewer comments."
     }

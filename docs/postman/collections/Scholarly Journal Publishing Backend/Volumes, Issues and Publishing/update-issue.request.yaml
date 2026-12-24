@@ -1,0 +1,21 @@
+$kind: http-request
+name: Update or publish an Issue
+description: 'Update an Issue''s metadata or transition its status to published (Chief Editor or System Admin).'
+order: 6000
+method: PATCH
+url: '{{baseUrl}}/api/v1/journals/{{journal_id}}/issues/{{issue_id}}'
+pathVariables:
+  - key: journal_id
+    value: '{{journal_id}}'
+  - key: issue_id
+    value: '{{issue_id}}'
+headers:
+  Content-Type: application/json
+body:
+  type: json
+  content: |-
+    {
+      "number": 1,
+      "title": "Issue 1: Distributed Systems & AI",
+      "status": "published"
+    }

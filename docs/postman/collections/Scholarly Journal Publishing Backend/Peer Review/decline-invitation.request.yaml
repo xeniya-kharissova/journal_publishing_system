@@ -1,16 +1,17 @@
 $kind: http-request
 name: Decline a pending review invitation
+description: 'Decline a pending peer-review invitation with an optional reason (invited reviewer only).'
 order: 7000
 method: POST
 url: '{{baseUrl}}/api/v1/review-invitations/{{invitation_id}}/decline'
 pathVariables:
   - key: invitation_id
-    value: '1'
+    value: '{{invitation_id}}'
 headers:
   Content-Type: application/json
 body:
   type: json
   content: |-
     {
-      "decline_reason": "I have a conflict of interest."
+      "decline_reason": "Current teaching commitments prevent timely completion."
     }

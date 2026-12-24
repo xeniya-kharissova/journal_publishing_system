@@ -1,0 +1,6 @@
+$kind: http-request
+name: Get authenticated user's reviewer statistics
+description: 'Return the authenticated user''s reviewer engagement metrics (invitations, acceptance rate, completion rate, average turnaround).'
+order: 4000
+method: GET
+url: '{{baseUrl}}/api/v1/users/me/reviewer-stats'

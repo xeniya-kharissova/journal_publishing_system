@@ -1,0 +1,31 @@
+$kind: http-request
+name: Upload camera-ready PDF version (production)
+description: 'Upload the finalized camera-ready typeset PDF while the manuscript is in production (assigned Handling Editor, Chief Editor, or System Admin). Uses POST /api/v1/manuscripts/{manuscript_id}/versions.'
+order: 8500
+method: POST
+url: '{{baseUrl}}/api/v1/manuscripts/{{manuscript_id}}/versions'
+pathVariables:
+  - key: manuscript_id
+    value: '{{manuscript_id}}'
+body:
+  type: formdata
+  content:
+    - key: file
+      type: file
+      src: ''
+      description: 'Final camera-ready typeset PDF file.'
+    - key: response_to_reviewers
+      type: text
+      value: ''
+      description: 'Leave blank for camera-ready production uploads.'
+scripts:
+  - type: afterResponse
+    language: text/javascript
+    code: |-
+      if (pm.response.code >= 200 && pm.response.code < 300) {
+        const json = pm.response.json();
+        if (json && json.version_number !== undefined) {
+          pm.collectionVariables.set("version_number", String(json.version_number));
+          pm.environment.set("version_number", String(json.version_number));
+        }
+      }

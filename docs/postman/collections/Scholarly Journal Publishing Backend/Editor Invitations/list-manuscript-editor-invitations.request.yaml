@@ -1,0 +1,9 @@
+$kind: http-request
+name: List Handling Editor invitation history for a manuscript
+description: 'Return Handling Editor invitation history for a manuscript (Chief Editor or System Admin).'
+order: 2000
+method: GET
+url: '{{baseUrl}}/api/v1/manuscripts/{{manuscript_id}}/editor-invitations'
+pathVariables:
+  - key: manuscript_id
+    value: '{{manuscript_id}}'

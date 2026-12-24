@@ -1,0 +1,17 @@
+$kind: http-request
+name: Submit APC fee waiver request (author)
+description: 'Allow the submitting author to submit a documented fee waiver request on a pending APC invoice.'
+order: 7000
+method: POST
+url: '{{baseUrl}}/api/v1/apc-invoices/{{invoice_id}}/waiver-request'
+pathVariables:
+  - key: invoice_id
+    value: '{{invoice_id}}'
+headers:
+  Content-Type: application/json
+body:
+  type: json
+  content: |-
+    {
+      "reason": "Early-career researcher from an institution without open-access APC funding."
+    }

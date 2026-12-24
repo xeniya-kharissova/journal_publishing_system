@@ -1,0 +1,13 @@
+$kind: http-request
+name: View published issue table of contents (public)
+description: 'Public open-access endpoint returning a published issue''s table of contents and published articles.'
+order: 2000
+method: GET
+url: '{{baseUrl}}/api/v1/public/journals/{{journal_slug}}/issues/{{issue_id}}'
+auth:
+  type: noauth
+pathVariables:
+  - key: journal_slug
+    value: '{{journal_slug}}'
+  - key: issue_id
+    value: '{{issue_id}}'

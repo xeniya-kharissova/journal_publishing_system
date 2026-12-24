@@ -1,0 +1,11 @@
+$kind: http-request
+name: Download published open-access article PDF (public)
+description: 'Public endpoint streaming the final published PDF of an open-access article (increments download count).'
+order: 6000
+method: GET
+url: '{{baseUrl}}/api/v1/public/articles/{{manuscript_id}}/pdf'
+auth:
+  type: noauth
+pathVariables:
+  - key: manuscript_id
+    value: '{{manuscript_id}}'

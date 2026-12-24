@@ -1,0 +1,9 @@
+$kind: http-request
+name: Mark a single notification as read
+description: 'Mark a specific in-app notification belonging to the authenticated user as read.'
+order: 3000
+method: POST
+url: '{{baseUrl}}/api/v1/notifications/{{notification_id}}/read'
+pathVariables:
+  - key: notification_id
+    value: '{{notification_id}}'

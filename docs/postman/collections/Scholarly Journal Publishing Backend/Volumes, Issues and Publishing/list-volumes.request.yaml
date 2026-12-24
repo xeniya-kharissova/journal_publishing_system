@@ -1,0 +1,9 @@
+$kind: http-request
+name: List journal Volumes
+description: 'List all publication Volumes for a journal (Chief Editor, Handling Editor, or System Admin).'
+order: 2000
+method: GET
+url: '{{baseUrl}}/api/v1/journals/{{journal_id}}/volumes'
+pathVariables:
+  - key: journal_id
+    value: '{{journal_id}}'

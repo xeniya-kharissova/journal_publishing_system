@@ -1,0 +1,21 @@
+$kind: http-request
+name: Update a journal Volume
+description: 'Update a Volume''s number, year, or title (Chief Editor or System Admin).'
+order: 3000
+method: PATCH
+url: '{{baseUrl}}/api/v1/journals/{{journal_id}}/volumes/{{volume_id}}'
+pathVariables:
+  - key: journal_id
+    value: '{{journal_id}}'
+  - key: volume_id
+    value: '{{volume_id}}'
+headers:
+  Content-Type: application/json
+body:
+  type: json
+  content: |-
+    {
+      "number": 12,
+      "year": 2026,
+      "title": "Volume 12 \u2014 Special Annual Edition (2026)"
+    }

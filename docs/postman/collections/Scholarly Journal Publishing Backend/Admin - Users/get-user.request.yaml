@@ -1,8 +1,9 @@
 $kind: http-request
-name: Inspect a user account
+name: Inspect a user account (System Admin)
+description: 'Retrieve full profile and quota details for a specific user account (System Admin only).'
 order: 2000
 method: GET
 url: '{{baseUrl}}/api/v1/admin/users/{{user_id}}'
 pathVariables:
   - key: user_id
-    value: '1'
+    value: '{{user_id}}'
