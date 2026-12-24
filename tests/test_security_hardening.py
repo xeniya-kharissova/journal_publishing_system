@@ -537,3 +537,188 @@ def test_default_login_rate_limit_and_env_example_config_hygiene() -> None:
         if f"{field_name.upper()}=" not in env_example_text
     ]
     assert missing_keys == [], f"Missing settings in .env.example: {missing_keys}"
+
+
+def test_rate_limiter_ignores_spoofed_xff_unless_client_is_trusted_proxy_and_never_limits_refresh(
+    test_settings: Settings,
+    session_factory: Any,
+    storage_adapter: Any,
+) -> None:
+    """Spoofed X-Forwarded-For does not bypass rate limits by default, works for trusted proxies, and /auth/refresh stays unthrottled."""
+    from app.api.deps import get_storage_adapter
+    from app.core.config import get_settings
+    from app.core.database import get_db
+    from app.main import create_app
+
+    def _build_client(settings_override: Settings) -> tuple[Any, TestClient]:
+        app = create_app(settings_override)
+
+        def _override_get_db() -> Any:
+            with session_factory() as session:
+                yield session
+
+        app.dependency_overrides[get_db] = _override_get_db
+        app.dependency_overrides[get_settings] = lambda: settings_override
+        app.dependency_overrides[get_storage_adapter] = lambda: storage_adapter
+        return app, TestClient(app)
+
+    # 1. Default trusted_proxies="" -> spoofed X-Forwarded-For headers MUST NOT bypass login limit.
+    untrusted_settings = test_settings.model_copy(
+        update={
+            "rate_limit_enabled": True,
+            "rate_limit_window_seconds": 60,
+            "rate_limit_login_max_requests": 2,
+            "rate_limit_register_max_requests": 2,
+            "rate_limit_password_reset_confirm_max_requests": 2,
+            "rate_limit_email_verification_confirm_max_requests": 2,
+            "rate_limit_trusted_proxies": "",
+        }
+    )
+    app_untrusted, rl_client = _build_client(untrusted_settings)
+    with rl_client:
+        reg_resp = rl_client.post(
+            "/api/v1/auth/register",
+            json={
+                "email": "xff.spoof@university.edu",
+                "password": "SecurePass123!",
+                "full_name": "Dr. Spoof Test",
+            },
+        )
+        assert reg_resp.status_code == 201, reg_resp.text
+
+        # Second registration consumes the 2/min register quota; 3rd returns 429.
+        reg_resp_2 = rl_client.post(
+            "/api/v1/auth/register",
+            json={
+                "email": "xff.spoof2@university.edu",
+                "password": "SecurePass123!",
+                "full_name": "Dr. Spoof Test 2",
+            },
+        )
+        assert reg_resp_2.status_code == 201, reg_resp_2.text
+        reg_resp_3 = rl_client.post(
+            "/api/v1/auth/register",
+            json={
+                "email": "xff.spoof3@university.edu",
+                "password": "SecurePass123!",
+                "full_name": "Dr. Spoof Test 3",
+            },
+        )
+        assert reg_resp_3.status_code == 429, reg_resp_3.text
+        assert reg_resp_3.json()["code"] == "rate_limit_exceeded"
+
+        # First two logins with different spoofed XFF headers consume the direct socket host's quota.
+        r1 = rl_client.post(
+            "/api/v1/auth/login",
+            headers={"X-Forwarded-For": "198.51.100.1"},
+            json={"email": "xff.spoof@university.edu", "password": "SecurePass123!"},
+        )
+        assert r1.status_code == 200, r1.text
+        refresh_token = r1.json()["refresh_token"]
+
+        r2 = rl_client.post(
+            "/api/v1/auth/login",
+            headers={"X-Forwarded-For": "198.51.100.2"},
+            json={"email": "xff.spoof@university.edu", "password": "WrongPassword1!"},
+        )
+        assert r2.status_code == 401, r2.text
+
+        # 3rd login with a brand new spoofed XFF header MUST still be blocked with 429.
+        r3 = rl_client.post(
+            "/api/v1/auth/login",
+            headers={"X-Forwarded-For": "198.51.100.3"},
+            json={"email": "xff.spoof@university.edu", "password": "SecurePass123!"},
+        )
+        assert r3.status_code == 429, r3.text
+        assert r3.json()["code"] == "rate_limit_exceeded"
+
+        # /auth/refresh MUST NOT be rate-limited even after multiple calls.
+        current_refresh = refresh_token
+        for _ in range(5):
+            ref_resp = rl_client.post(
+                "/api/v1/auth/refresh",
+                json={"refresh_token": current_refresh},
+            )
+            assert ref_resp.status_code == 200, ref_resp.text
+            current_refresh = ref_resp.json()["refresh_token"]
+
+        # /password-reset/confirm and /email-verification/confirm enforce their rate limits (2 allowed, 3rd -> 429).
+        for path in ("/api/v1/auth/password-reset/confirm", "/api/v1/auth/email-verification/confirm"):
+            body = (
+                {"token": "invalid-token-value-1234567890", "new_password": "NewSecurePass123!"}
+                if "password-reset" in path
+                else {"token": "invalid-token-value-1234567890"}
+            )
+            for _ in range(2):
+                resp = rl_client.post(path, json=body)
+                assert resp.status_code != 429, resp.text
+            blocked = rl_client.post(path, json=body)
+            assert blocked.status_code == 429, blocked.text
+            assert blocked.json()["code"] == "rate_limit_exceeded"
+
+    app_untrusted.dependency_overrides.clear()
+
+    # 2. Trusted proxy configured ("testclient" is Starlette TestClient's request.client.host) -> XFF honored.
+    trusted_settings = test_settings.model_copy(
+        update={
+            "rate_limit_enabled": True,
+            "rate_limit_window_seconds": 60,
+            "rate_limit_login_max_requests": 2,
+            "rate_limit_trusted_proxies": "10.0.0.1, testclient",
+        }
+    )
+    app_trusted, trusted_client = _build_client(trusted_settings)
+    with trusted_client:
+        # Exhaust quota for real client IP 203.0.113.10 even when caller prepends spoofed leftmost IPs.
+        for spoofed_ip in ("198.51.100.1", "198.51.100.2"):
+            resp = trusted_client.post(
+                "/api/v1/auth/login",
+                headers={"X-Forwarded-For": f"{spoofed_ip}, 203.0.113.10, 10.0.0.1"},
+                json={"email": "xff.spoof@university.edu", "password": "WrongPassword1!"},
+            )
+            assert resp.status_code == 401, resp.text
+
+        blocked_same_ip = trusted_client.post(
+            "/api/v1/auth/login",
+            headers={"X-Forwarded-For": "198.51.100.3, 203.0.113.10, 10.0.0.1"},
+            json={"email": "xff.spoof@university.edu", "password": "SecurePass123!"},
+        )
+        assert blocked_same_ip.status_code == 429, blocked_same_ip.text
+
+        # Different client IP behind the trusted proxy gets its own fresh bucket.
+        allowed_other_ip = trusted_client.post(
+            "/api/v1/auth/login",
+            headers={"X-Forwarded-For": "203.0.113.20, 10.0.0.1"},
+            json={"email": "xff.spoof@university.edu", "password": "SecurePass123!"},
+        )
+        assert allowed_other_ip.status_code == 200, allowed_other_ip.text
+
+    app_trusted.dependency_overrides.clear()
+
+
+def test_sliding_window_rate_limiter_evicts_expired_buckets_and_caps_memory() -> None:
+    """Expired bucket keys are evicted from _buckets and total tracked keys stay capped at max_buckets."""
+    from app.core.rate_limit import SlidingWindowRateLimiter
+
+    limiter = SlidingWindowRateLimiter(max_buckets=3)
+
+    assert limiter.check_and_record("k1", max_requests=2, window_seconds=60, now=100.0) == (True, 0)
+    assert limiter.check_and_record("k2", max_requests=2, window_seconds=60, now=105.0) == (True, 0)
+    assert set(limiter._buckets.keys()) == {"k1", "k2"}
+
+    # Advance past the 60s window -> k1 and k2 expire and must be evicted when the next request arrives.
+    assert limiter.check_and_record("k3", max_requests=2, window_seconds=60, now=170.0) == (True, 0)
+    assert set(limiter._buckets.keys()) == {"k3"}
+
+    # Flood with distinct keys inside the same window -> tracked bucket count never exceeds max_buckets.
+    for idx in range(10):
+        allowed, retry_after = limiter.check_and_record(
+            f"flood:{idx}",
+            max_requests=2,
+            window_seconds=60,
+            now=171.0 + idx * 0.1,
+        )
+        assert allowed is True
+        assert retry_after == 0
+        assert len(limiter._buckets) <= 3
+

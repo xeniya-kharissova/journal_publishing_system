@@ -34,8 +34,12 @@ class Settings(BaseSettings):
     rate_limit_enabled: bool = True
     rate_limit_window_seconds: int = 60
     rate_limit_login_max_requests: int = 30
+    rate_limit_register_max_requests: int = 30
     rate_limit_password_reset_max_requests: int = 5
+    rate_limit_password_reset_confirm_max_requests: int = 30
     rate_limit_email_verification_resend_max_requests: int = 5
+    rate_limit_email_verification_confirm_max_requests: int = 30
+    rate_limit_trusted_proxies: str = ""
 
     cors_origins: str = (
         "http://localhost:3000,"
@@ -85,6 +89,15 @@ class Settings(BaseSettings):
     def cors_origin_list(self) -> list[str]:
         """Return parsed, non-empty CORS origins."""
         return [origin.strip() for origin in self.cors_origins.split(",") if origin.strip()]
+
+    @property
+    def rate_limit_trusted_proxy_set(self) -> frozenset[str]:
+        """Return parsed, non-empty trusted reverse-proxy host IPs for X-Forwarded-For."""
+        return frozenset(
+            proxy.strip()
+            for proxy in self.rate_limit_trusted_proxies.split(",")
+            if proxy.strip()
+        )
 
 
 @lru_cache

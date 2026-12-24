@@ -927,3 +927,147 @@ def test_production_jwt_secret_startup_guard() -> None:
             Settings(_env_file=None, environment=env_name, jwt_secret_key=default_secret)
         )
         assert non_prod_app is not None
+
+
+def test_workflow_delays_excludes_self_coi_manuscripts_and_reviewer_names_under_double_anonymous(
+    client: TestClient,
+    db_session: Any,
+    admin_headers: dict[str, str],
+    register_user: Callable[..., dict[str, Any]],
+    auth_headers_for: Callable[..., dict[str, str]],
+) -> None:
+    """Chief Editors who submit or co-author a manuscript never see its delays or reviewer names in workflow-delays."""
+    from datetime import UTC, datetime, timedelta
+
+    from app.models.manuscript import Manuscript
+    from app.models.review import ReviewInvitation
+
+    journal = _create_journal(
+        client,
+        admin_headers,
+        title="Journal of Double-Anonymous Delay Privacy",
+        slug="da-delay-privacy",
+        anonymity_mode="double_anonymous",
+        min_reviewers=1,
+    )
+
+    # Disable automation so we control editor/reviewer invitations explicitly
+    cfg = client.patch(
+        f"/api/v1/journals/{journal['id']}/workflow-config",
+        headers=admin_headers,
+        json={
+            "auto_assign_editor": False,
+            "auto_invite_reviewers": False,
+            "reviewer_invitation_response_days": 5,
+            "review_sla_days": 14,
+        },
+    )
+    assert cfg.status_code == 200, cfg.text
+
+    chief_submitter = register_user(email="chief-delay-sub@uni.edu", full_name="Chief Submitter")
+    chief_coauthor_id = register_user(email="chief-delay-co-id@uni.edu", full_name="Chief Coauthor ID")
+    chief_coauthor_email = register_user(email="chief-delay-co-email@uni.edu", full_name="Chief Coauthor Email")
+    neutral_chief = register_user(email="chief-delay-neutral@uni.edu", full_name="Neutral Chief")
+    neutral_he = register_user(email="he-delay-neutral@uni.edu", full_name="Neutral HE")
+    lead_author = register_user(email="lead-delay-author@uni.edu", full_name="Lead Delay Author")
+    reviewer = register_user(email="secret-delay-rev@uni.edu", full_name="Dr. Secret Blind Reviewer")
+
+    for user_obj in (chief_submitter, chief_coauthor_id, chief_coauthor_email, neutral_chief):
+        _assign_role(client, admin_headers, journal_id=journal["id"], user_id=user_obj["id"], role="chief_editor")
+    _assign_role(client, admin_headers, journal_id=journal["id"], user_id=neutral_he["id"], role="handling_editor")
+    _assign_role(client, admin_headers, journal_id=journal["id"], user_id=reviewer["id"], role="reviewer")
+
+    chief_sub_headers = auth_headers_for(email=chief_submitter["email"])
+    chief_co_id_headers = auth_headers_for(email=chief_coauthor_id["email"])
+    chief_co_email_headers = auth_headers_for(email=chief_coauthor_email["email"])
+    neutral_chief_headers = auth_headers_for(email=neutral_chief["email"])
+    he_headers = auth_headers_for(email=neutral_he["email"])
+    lead_headers = auth_headers_for(email=lead_author["email"])
+
+    # Manuscript 1: submitted by chief_submitter
+    ms1 = _submit_manuscript(
+        client,
+        journal_id=journal["id"],
+        author_headers=chief_sub_headers,
+        title="Chief Submitter Own Paper",
+    )
+    # Manuscript 2: submitted by lead_author with chief_coauthor_id (by user_id) and chief_coauthor_email (by uppercase email)
+    ms2 = _submit_manuscript(
+        client,
+        journal_id=journal["id"],
+        author_headers=lead_headers,
+        title="Chief Coauthored Paper",
+        co_authors=[
+            {
+                "full_name": "Chief Coauthor ID",
+                "email": "alias-coauthor-delay@uni.edu",
+                "user_id": chief_coauthor_id["id"],
+            },
+            {
+                "full_name": "Chief Coauthor Email",
+                "email": "CHIEF-DELAY-CO-EMAIL@UNI.EDU",
+            },
+        ],
+    )
+
+    now = datetime.now(UTC)
+    for ms_id in (ms1["id"], ms2["id"]):
+        _advance_to_under_review(
+            client,
+            ms_id=ms_id,
+            assign_headers=admin_headers,
+            editor_id=neutral_he["id"],
+            editor_headers=he_headers,
+        )
+        inv_resp = client.post(
+            f"/api/v1/manuscripts/{ms_id}/invitations",
+            headers=he_headers,
+            json={"reviewer_id": reviewer["id"]},
+        )
+        assert inv_resp.status_code == 201, inv_resp.text
+        inv_id = inv_resp.json()["id"]
+
+        # Backdate both the manuscript stage and the pending review invitation so both are overdue
+        ms_row = db_session.get(Manuscript, ms_id)
+        inv_row = db_session.get(ReviewInvitation, inv_id)
+        assert ms_row is not None and inv_row is not None
+        ms_row.stage_entered_at = now - timedelta(days=20)
+        inv_row.created_at = now - timedelta(days=8)
+        inv_row.due_at = now + timedelta(days=6)
+    db_session.commit()
+
+    # 1. chief_submitter MUST NOT see ms1 or its reviewer name, but DOES see ms2
+    sub_delays = client.get(f"/api/v1/journals/{journal['id']}/workflow-delays", headers=chief_sub_headers)
+    assert sub_delays.status_code == 200, sub_delays.text
+    sub_body = sub_delays.json()
+    sub_ms_ids = {item["manuscript_id"] for item in sub_body["items"]}
+    assert ms1["id"] not in sub_ms_ids
+    assert ms2["id"] in sub_ms_ids
+    assert all(
+        item["assignee_name"] != "Dr. Secret Blind Reviewer"
+        for item in sub_body["items"]
+        if item["manuscript_id"] == ms1["id"]
+    )
+
+    # 2. Both co-author Chief Editors (by user_id and case-insensitive email) MUST NOT see ms2, but DO see ms1
+    for co_headers in (chief_co_id_headers, chief_co_email_headers):
+        co_delays = client.get(f"/api/v1/journals/{journal['id']}/workflow-delays", headers=co_headers)
+        assert co_delays.status_code == 200, co_delays.text
+        co_body = co_delays.json()
+        co_ms_ids = {item["manuscript_id"] for item in co_body["items"]}
+        assert ms2["id"] not in co_ms_ids
+        assert ms1["id"] in co_ms_ids
+        assert co_body["total_overdue"] == len([i for i in co_body["items"] if i["severity"] == "overdue"])
+
+    # 3. Non-conflicted Chief Editor, assigned Handling Editor, and System Admin see BOTH manuscripts & reviewer name
+    for full_headers in (neutral_chief_headers, he_headers, admin_headers):
+        full_delays = client.get(f"/api/v1/journals/{journal['id']}/workflow-delays", headers=full_headers)
+        assert full_delays.status_code == 200, full_delays.text
+        full_body = full_delays.json()
+        full_ms_ids = {item["manuscript_id"] for item in full_body["items"]}
+        assert {ms1["id"], ms2["id"]}.issubset(full_ms_ids)
+        reviewer_items = [
+            item for item in full_body["items"] if item["assignee_name"] == "Dr. Secret Blind Reviewer"
+        ]
+        assert {item["manuscript_id"] for item in reviewer_items} == {ms1["id"], ms2["id"]}
+

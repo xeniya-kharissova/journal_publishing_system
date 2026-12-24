@@ -28,14 +28,23 @@ from app.services import auth_service
 
 router = APIRouter(prefix="/auth", tags=["Authentication"])
 
+_register_rate_limit = rate_limit_dependency("auth_register", "rate_limit_register_max_requests")
 _login_rate_limit = rate_limit_dependency("auth_login", "rate_limit_login_max_requests")
 _password_reset_rate_limit = rate_limit_dependency(
     "auth_password_reset_request",
     "rate_limit_password_reset_max_requests",
 )
+_password_reset_confirm_rate_limit = rate_limit_dependency(
+    "auth_password_reset_confirm",
+    "rate_limit_password_reset_confirm_max_requests",
+)
 _email_verification_resend_rate_limit = rate_limit_dependency(
     "auth_email_verification_resend",
     "rate_limit_email_verification_resend_max_requests",
+)
+_email_verification_confirm_rate_limit = rate_limit_dependency(
+    "auth_email_verification_confirm",
+    "rate_limit_email_verification_confirm_max_requests",
 )
 
 
@@ -44,6 +53,7 @@ _email_verification_resend_rate_limit = rate_limit_dependency(
     response_model=UserProfileResponse,
     status_code=status.HTTP_201_CREATED,
     summary="Register a new user account",
+    dependencies=[Depends(_register_rate_limit)],
 )
 def register(
     payload: RegisterRequest,
@@ -129,6 +139,7 @@ def request_password_reset(
     response_model=PasswordResetConfirmResponse,
     status_code=status.HTTP_200_OK,
     summary="Confirm a password reset using a single-use token",
+    dependencies=[Depends(_password_reset_confirm_rate_limit)],
 )
 def confirm_password_reset(
     payload: PasswordResetConfirmRequest,
@@ -143,6 +154,7 @@ def confirm_password_reset(
     response_model=EmailVerificationConfirmResponse,
     status_code=status.HTTP_200_OK,
     summary="Confirm an account's email address using a single-use token",
+    dependencies=[Depends(_email_verification_confirm_rate_limit)],
 )
 def confirm_email_verification(
     payload: EmailVerificationConfirmRequest,
