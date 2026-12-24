@@ -30,6 +30,26 @@ _SATISFIED_APC_STATUSES = {
     ApcInvoiceStatus.WAIVED.value,
 }
 
+_TERMINAL_CANCELED_MANUSCRIPT_STATUSES = {
+    ManuscriptStatus.WITHDRAWN.value,
+    ManuscriptStatus.REJECTED.value,
+}
+
+
+def _require_non_terminal_manuscript(invoice: ApcInvoice) -> None:
+    """Reject APC payment/waiver mutations when the parent manuscript is withdrawn or rejected."""
+    manuscript_status = invoice.manuscript.status
+    if manuscript_status in _TERMINAL_CANCELED_MANUSCRIPT_STATUSES:
+        raise ConflictError(
+            f"Cannot modify APC invoice while manuscript is in terminal '{manuscript_status}' status.",
+            code="manuscript_terminal_status",
+            details={
+                "invoice_id": invoice.id,
+                "manuscript_id": invoice.manuscript_id,
+                "manuscript_status": manuscript_status,
+            },
+        )
+
 
 def generate_invoice_number(
     *,
@@ -297,6 +317,8 @@ def pay_invoice(
             details={"invoice_id": invoice.id},
         )
 
+    _require_non_terminal_manuscript(invoice)
+
     if invoice.status != ApcInvoiceStatus.PENDING.value:
         raise ConflictError(
             f"Cannot pay an APC invoice in '{invoice.status}' status; only 'pending' invoices can be paid.",
@@ -373,6 +395,8 @@ def request_waiver(
             details={"invoice_id": invoice.id},
         )
 
+    _require_non_terminal_manuscript(invoice)
+
     if invoice.status != ApcInvoiceStatus.PENDING.value:
         raise ConflictError(
             f"Fee waiver requests can only be submitted for 'pending' invoices (current: '{invoice.status}').",
@@ -412,6 +436,8 @@ def approve_waiver(
             code="apc_chief_editor_required",
             details={"invoice_id": invoice.id, "journal_id": invoice.journal_id},
         )
+
+    _require_non_terminal_manuscript(invoice)
 
     if invoice.status != ApcInvoiceStatus.PENDING.value:
         raise ConflictError(

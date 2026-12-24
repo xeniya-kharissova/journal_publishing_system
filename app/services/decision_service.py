@@ -295,13 +295,16 @@ def resubmit_revised_manuscript(
         )
 
     if manuscript.status != ManuscriptStatus.REVISION_REQUESTED.value:
-        # Delegate to state machine for consistent 409 Conflict error payload.
-        workflow_service.transition_manuscript_status(
-            db,
-            manuscript=manuscript,
-            to_status=ManuscriptStatus.UNDER_REVIEW,
-            actor=current_user,
-            note=note,
+        raise ConflictError(
+            f"Cannot resubmit a revised manuscript while manuscript is in '{manuscript.status}' status; "
+            "expected 'revision_requested'.",
+            code="invalid_status_transition",
+            details={
+                "manuscript_id": manuscript.id,
+                "from_status": manuscript.status,
+                "to_status": ManuscriptStatus.UNDER_REVIEW.value,
+                "expected_status": ManuscriptStatus.REVISION_REQUESTED.value,
+            },
         )
 
     latest_decision = db.scalar(

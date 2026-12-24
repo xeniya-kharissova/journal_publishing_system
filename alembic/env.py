@@ -58,6 +58,31 @@ def _ensure_wide_alembic_version_table(connection: Connection) -> None:
     )
 
 
+def _set_sqlite_foreign_keys(connection: Connection, *, enabled: bool) -> None:
+    """Toggle SQLite PRAGMA foreign_keys outside any active transaction."""
+    raw_connection = connection.connection
+    cursor = raw_connection.cursor()
+    try:
+        cursor.execute(f"PRAGMA foreign_keys={'ON' if enabled else 'OFF'}")
+    finally:
+        cursor.close()
+
+
+def _verify_sqlite_foreign_keys(connection: Connection) -> None:
+    """Verify SQLite referential integrity after batch_alter_table rebuilds."""
+    raw_connection = connection.connection
+    cursor = raw_connection.cursor()
+    try:
+        cursor.execute("PRAGMA foreign_key_check")
+        violations = cursor.fetchall()
+    finally:
+        cursor.close()
+    if violations:
+        raise RuntimeError(
+            f"SQLite foreign key integrity check failed after migrations: {violations}"
+        )
+
+
 def run_migrations_online() -> None:
     """Run migrations in 'online' mode."""
     url = _resolve_database_url()
@@ -78,9 +103,20 @@ def run_migrations_online() -> None:
             compare_type=True,
         )
 
-        with context.begin_transaction():
-            _ensure_wide_alembic_version_table(connection)
-            context.run_migrations()
+        if is_sqlite:
+            # PRAGMA foreign_keys must be toggled outside a transaction so SQLite
+            # op.batch_alter_table rebuilds can safely drop/recreate referenced tables.
+            _set_sqlite_foreign_keys(connection, enabled=False)
+            try:
+                with context.begin_transaction():
+                    context.run_migrations()
+            finally:
+                _set_sqlite_foreign_keys(connection, enabled=True)
+            _verify_sqlite_foreign_keys(connection)
+        else:
+            with context.begin_transaction():
+                _ensure_wide_alembic_version_table(connection)
+                context.run_migrations()
 
     connectable.dispose()
 
