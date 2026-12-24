@@ -2,14 +2,14 @@
 
 from datetime import UTC, datetime, timedelta
 
-from sqlalchemy import func, select
+from sqlalchemy import exists, func, or_, select
 from sqlalchemy.orm import Session, selectinload
 
 from app.adapters.email import EmailAdapter
 from app.core.errors import ForbiddenError
 from app.models.editor_invitation import EditorInvitation, EditorInvitationStatus
 from app.models.journal import JournalRole, JournalWorkflowConfig
-from app.models.manuscript import Manuscript, ManuscriptStatus
+from app.models.manuscript import Manuscript, ManuscriptAuthor, ManuscriptStatus
 from app.models.review import Review, ReviewInvitation, ReviewInvitationStatus
 from app.models.user import User
 from app.schemas.sla import (
@@ -607,7 +607,9 @@ def get_journal_workflow_delays(
     """Evaluate active manuscripts and open invitations in a journal against SLA thresholds.
 
     Chief Editors and System Admins see the entire journal; Handling Editors are scoped
-    strictly to manuscripts assigned to them. On-track and terminal manuscripts are omitted.
+    strictly to manuscripts assigned to them. Non-admin users never see manuscripts where
+    they are the submitter or a listed co-author (Self-COI protection). On-track and
+    terminal manuscripts are omitted.
     """
     current_time = _normalize_utc(now) if now is not None else datetime.now(UTC)
     journal_service.get_journal_or_404(db, journal_id)
@@ -635,6 +637,19 @@ def get_journal_workflow_delays(
     )
     if not has_journal_wide_access:
         ms_query = ms_query.where(Manuscript.assigned_editor_id == current_user.id)
+    if not current_user.is_system_admin:
+        user_email_lower = current_user.email.strip().lower()
+        co_author_conflict = select(ManuscriptAuthor.id).where(
+            ManuscriptAuthor.manuscript_id == Manuscript.id,
+            or_(
+                ManuscriptAuthor.user_id == current_user.id,
+                func.lower(ManuscriptAuthor.email) == user_email_lower,
+            ),
+        )
+        ms_query = ms_query.where(
+            Manuscript.submitter_id != current_user.id,
+            ~exists(co_author_conflict),
+        )
 
     manuscripts = list(db.scalars(ms_query).all())
     visible_manuscript_ids = {ms.id for ms in manuscripts}
