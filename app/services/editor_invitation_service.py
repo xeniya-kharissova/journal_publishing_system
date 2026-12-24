@@ -280,6 +280,17 @@ def invite_handling_editor(
             },
         )
 
+    if review_service.has_active_or_completed_review_on_manuscript(
+        db,
+        manuscript_id=manuscript.id,
+        user_id=candidate.id,
+    ):
+        raise ConflictError(
+            "Cannot invite a user who already has a review invitation or submitted review on this manuscript as its Handling Editor.",
+            code="editor_conflict_of_interest",
+            details={"manuscript_id": manuscript.id, "editor_id": candidate.id},
+        )
+
     existing_pending = db.scalar(
         select(EditorInvitation.id).where(
             EditorInvitation.manuscript_id == manuscript.id,
@@ -440,6 +451,17 @@ def respond_to_editor_invitation(
         ):
             raise ConflictError(
                 "Cannot accept an editor invitation for a manuscript where you are an author or co-author.",
+                code="editor_conflict_of_interest",
+                details={"manuscript_id": manuscript.id, "editor_id": current_user.id},
+            )
+
+        if review_service.has_active_or_completed_review_on_manuscript(
+            db,
+            manuscript_id=manuscript.id,
+            user_id=current_user.id,
+        ):
+            raise ConflictError(
+                "Cannot accept an editor invitation for a manuscript where you have an active or completed review.",
                 code="editor_conflict_of_interest",
                 details={"manuscript_id": manuscript.id, "editor_id": current_user.id},
             )

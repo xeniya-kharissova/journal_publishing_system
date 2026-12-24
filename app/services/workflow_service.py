@@ -495,6 +495,17 @@ def assign_handling_editor(
             details={"manuscript_id": manuscript.id, "editor_id": candidate.id},
         )
 
+    if review_service.has_active_or_completed_review_on_manuscript(
+        db,
+        manuscript_id=manuscript.id,
+        user_id=candidate.id,
+    ):
+        raise ConflictError(
+            "Cannot assign a user who already has a review invitation or submitted review on this manuscript as its Handling Editor.",
+            code="editor_conflict_of_interest",
+            details={"manuscript_id": manuscript.id, "editor_id": candidate.id},
+        )
+
     manuscript.assigned_editor_id = candidate.id
     manuscript.assigned_editor = candidate
     editor_invitation_service.cancel_pending_editor_invitations(

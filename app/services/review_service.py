@@ -38,6 +38,31 @@ _ACTIVE_INVITATION_STATUSES = (
 )
 
 
+def has_active_or_completed_review_on_manuscript(
+    db: Session,
+    *,
+    manuscript_id: int,
+    user_id: int,
+) -> bool:
+    """Return True if user has a pending/accepted/completed review invitation or submitted review on manuscript."""
+    existing_invitation = db.scalar(
+        select(ReviewInvitation.id).where(
+            ReviewInvitation.manuscript_id == manuscript_id,
+            ReviewInvitation.reviewer_id == user_id,
+            ReviewInvitation.status.in_(_ACTIVE_INVITATION_STATUSES),
+        )
+    )
+    if existing_invitation is not None:
+        return True
+    existing_review = db.scalar(
+        select(Review.id).where(
+            Review.manuscript_id == manuscript_id,
+            Review.reviewer_id == user_id,
+        )
+    )
+    return existing_review is not None
+
+
 def _normalize_utc(dt: datetime) -> datetime:
     if dt.tzinfo is None:
         return dt.replace(tzinfo=UTC)
@@ -682,6 +707,15 @@ def submit_review(
         )
 
     manuscript = invitation.manuscript
+    if (
+        manuscript.assigned_editor_id is not None
+        and current_user.id == manuscript.assigned_editor_id
+    ):
+        raise ConflictError(
+            "The manuscript's assigned Handling Editor cannot submit a peer review for this manuscript.",
+            code="reviewer_conflict_of_interest",
+            details={"manuscript_id": manuscript.id, "reviewer_id": current_user.id},
+        )
     if manuscript.status != ManuscriptStatus.UNDER_REVIEW.value:
         raise ConflictError(
             f"Cannot submit a review while manuscript is in '{manuscript.status}' status.",
