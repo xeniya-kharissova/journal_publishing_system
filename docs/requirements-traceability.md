@@ -1,6 +1,6 @@
 # Requirements Traceability Matrix (SFWE343 — Topic 2)
 
-Maps Topic 2 functional and non-functional requirements to implemented API endpoints (**109 total**: `107` `/api/v1/*` routes + `GET /health` and `GET /ready`), domain modules (**25 tables**, **18 Alembic migrations `0001`–`0018`**), and automated HTTP API test suites (**325 tests across 38 modules**, verified in dual SQLite + PostgreSQL 16 CI).
+Maps Topic 2 functional and non-functional requirements to implemented API endpoints (**109 total**: `107` `/api/v1/*` routes + `GET /health` and `GET /ready`), domain modules (**25 tables**, **18 Alembic migrations `0001`–`0018`**), and automated HTTP API test suites (**327 tests across 38 modules**, verified in dual SQLite + PostgreSQL 16 CI).
 
 | Req Area | Requirement Summary | Status | Endpoints / Artifacts | Automated Tests |
 | --- | --- | --- | --- | --- |
