@@ -8,7 +8,7 @@ Built with **Python 3.11+**, **FastAPI**, **Pydantic v2**, **SQLAlchemy 2.0**, a
 
 - **109 HTTP Endpoints:** `107` versioned routes under `/api/v1/*` plus `2` root operational probes (`GET /health` liveness and `GET /ready` readiness).
 - **25 Relational Tables across 18 Alembic Migrations:** Single linear migration head (`0001_create_users_table` through `0018_create_revoked_tokens`), strictly portable between SQLite and PostgreSQL.
-- **325 Automated Tests across 38 Modules:** End-to-end HTTP API and domain test suite running against real Alembic-migrated databases with zero ORM mocking, verified in dual **SQLite + PostgreSQL 16** CI.
+- **327 Automated Tests across 38 Modules:** End-to-end HTTP API and domain test suite running against real Alembic-migrated databases with zero ORM mocking, verified in dual **SQLite + PostgreSQL 16** CI.
 
 ## Key Capabilities
 
@@ -65,7 +65,7 @@ Once running:
 pytest
 ```
 
-The automated test suite comprises **325 tests across 38 modules** in `tests/`. Each test run initializes an isolated database through the real Alembic migrations (`0001`–`0018` via `alembic upgrade head`) and exercises the full HTTP API boundary (`/api/v1/...`, `/health`, `/ready`) with zero ORM mocking. Set `TEST_DATABASE_URL` to run the same suite directly against PostgreSQL.
+The automated test suite comprises **327 tests across 38 modules** in `tests/`. Each test run initializes an isolated database through the real Alembic migrations (`0001`–`0018` via `alembic upgrade head`) and exercises the full HTTP API boundary (`/api/v1/...`, `/health`, `/ready`) with zero ORM mocking. Set `TEST_DATABASE_URL` to run the same suite directly against PostgreSQL.
 
 ### Dual SQLite + PostgreSQL 16 CI
 

@@ -8,6 +8,7 @@ from fastapi.testclient import TestClient
 from sqlalchemy.orm import Session
 
 from app.models.manuscript import Manuscript
+from app.services.citation_service import split_author_name
 
 from tests.test_publishing_and_public_reader import (
     _build_pdf_with_lines,
@@ -715,3 +716,152 @@ def test_indexing_feed_date_filtering_pagination_and_validation(
     bad_fmt = client.get("/api/v1/indexing/articles", params={"from_date": "not-a-date"})
     assert bad_fmt.status_code == 400
     assert bad_fmt.json()["code"] == "invalid_date_format"
+
+
+def test_split_author_name_strips_honorific_prefixes_and_preserves_edge_cases() -> None:
+    """split_author_name strips leading honorifics while preserving multi-word names and safe fallbacks."""
+    assert split_author_name("Dr. Kenji Takahashi") == ("Takahashi", "Kenji")
+    assert split_author_name("Prof. Dr. Claire Moreau") == ("Moreau", "Claire")
+    assert split_author_name("Takahashi, Dr. Kenji") == ("Takahashi", "Kenji")
+    assert split_author_name("Dr. Mary Ann Smith") == ("Smith", "Mary Ann")
+
+    # Case-insensitivity, optional trailing dot, and full honorific list
+    assert split_author_name("dr kenji takahashi") == ("takahashi", "kenji")
+    assert split_author_name("PROFESSOR Ada Lovelace") == ("Lovelace", "Ada")
+    assert split_author_name("Mr. John Doe") == ("Doe", "John")
+    assert split_author_name("Mrs Jane Doe") == ("Doe", "Jane")
+    assert split_author_name("Ms. Alice Smith") == ("Smith", "Alice")
+    assert split_author_name("Mx Alex Taylor") == ("Taylor", "Alex")
+    assert split_author_name("Sir Isaac Newton") == ("Newton", "Isaac")
+    assert split_author_name("Rev. Dr. Martin Luther King") == ("King", "Martin Luther")
+
+    # Comma-formatted names with stacked or honorific-only given parts
+    assert split_author_name("Moreau, Prof. Dr. Claire") == ("Moreau", "Claire")
+    assert split_author_name("Smith, Dr. Mary Ann") == ("Smith", "Mary Ann")
+    assert split_author_name("Takahashi, Dr.") == ("Takahashi", None)
+
+    # Names starting with letters that happen to match an honorific prefix are not stripped
+    assert split_author_name("Drew Barrymore") == ("Barrymore", "Drew")
+    assert split_author_name("Siri Lind") == ("Lind", "Siri")
+
+    # Single name after honorific and safe fallback when stripping would leave empty text
+    assert split_author_name("Dr. Aristotle") == ("Aristotle", None)
+    assert split_author_name("Dr.") == ("Dr.", None)
+    assert split_author_name("Prof. Dr.") == ("Prof. Dr.", None)
+
+
+def test_citation_exports_and_indexing_strip_author_honorifics_while_preserving_display_names(
+    client: TestClient,
+    register_user: Callable[..., dict[str, Any]],
+    auth_headers_for: Callable[..., dict[str, str]],
+    admin_headers: dict[str, str],
+) -> None:
+    """BibTeX, RIS, CSL-JSON, and /indexing/articles strip honorifics while public display names stay intact."""
+    ctx = _setup_journal_and_roles(
+        client,
+        register_user=register_user,
+        auth_headers_for=auth_headers_for,
+        admin_headers=admin_headers,
+        slug="j-honorifics",
+        title="Journal of Clean Citations",
+        doi_prefix="10.4444",
+    )
+
+    published = _create_and_publish_article(
+        client,
+        ctx,
+        title="Clean Bibliographic Author Names",
+        abstract="Verifies honorific stripping across all citation export formats and indexing metadata.",
+        keywords=["citations", "metadata"],
+        co_authors=[
+            {
+                "author_order": 1,
+                "full_name": "Dr. Kenji Takahashi",
+                "email": "kenji@example.edu",
+                "affiliation": "Tokyo Institute",
+                "is_corresponding": True,
+            },
+            {
+                "author_order": 2,
+                "full_name": "Prof. Dr. Claire Moreau",
+                "email": "claire@example.edu",
+                "affiliation": "Sorbonne Lab",
+                "is_corresponding": False,
+            },
+            {
+                "author_order": 3,
+                "full_name": "Takahashi, Dr. Kenji",
+                "email": "kenji2@example.edu",
+                "affiliation": "Kyoto Institute",
+                "is_corresponding": False,
+            },
+            {
+                "author_order": 4,
+                "full_name": "Dr. Mary Ann Smith",
+                "email": "mary@example.edu",
+                "affiliation": "Oxford Lab",
+                "is_corresponding": False,
+            },
+        ],
+        volume_number=1,
+        volume_year=2026,
+        issue_number=1,
+        page_range="1-12",
+    )
+    article_id = published["manuscript"]["id"]
+
+    # BibTeX
+    bib_resp = client.get(f"/api/v1/public/articles/{article_id}/citation/bibtex")
+    assert bib_resp.status_code == 200, bib_resp.text
+    assert (
+        "author = {Takahashi, Kenji and Moreau, Claire and Takahashi, Kenji and Smith, Mary Ann}"
+        in bib_resp.text
+    )
+
+    # RIS
+    ris_resp = client.get(f"/api/v1/public/articles/{article_id}/citation/ris")
+    assert ris_resp.status_code == 200, ris_resp.text
+    au_lines = [line for line in ris_resp.text.splitlines() if line.startswith("AU  - ")]
+    assert au_lines == [
+        "AU  - Takahashi, Kenji",
+        "AU  - Moreau, Claire",
+        "AU  - Takahashi, Kenji",
+        "AU  - Smith, Mary Ann",
+    ]
+
+    # CSL-JSON
+    csl_resp = client.get(f"/api/v1/public/articles/{article_id}/citation/csl-json")
+    assert csl_resp.status_code == 200, csl_resp.text
+    assert csl_resp.json()["author"] == [
+        {"family": "Takahashi", "given": "Kenji"},
+        {"family": "Moreau", "given": "Claire"},
+        {"family": "Takahashi", "given": "Kenji"},
+        {"family": "Smith", "given": "Mary Ann"},
+    ]
+
+    # /api/v1/indexing/articles
+    idx_resp = client.get("/api/v1/indexing/articles", params={"journal_slug": "j-honorifics"})
+    assert idx_resp.status_code == 200, idx_resp.text
+    idx_authors = idx_resp.json()["items"][0]["authors"]
+    assert [(a["family"], a["given"]) for a in idx_authors] == [
+        ("Takahashi", "Kenji"),
+        ("Moreau", "Claire"),
+        ("Takahashi", "Kenji"),
+        ("Smith", "Mary Ann"),
+    ]
+    assert [a["full_name"] for a in idx_authors] == [
+        "Dr. Kenji Takahashi",
+        "Prof. Dr. Claire Moreau",
+        "Takahashi, Dr. Kenji",
+        "Dr. Mary Ann Smith",
+    ]
+
+    # Public article display names remain untouched
+    public_resp = client.get(f"/api/v1/public/articles/{article_id}")
+    assert public_resp.status_code == 200, public_resp.text
+    assert [a["full_name"] for a in public_resp.json()["authors"]] == [
+        "Dr. Kenji Takahashi",
+        "Prof. Dr. Claire Moreau",
+        "Takahashi, Dr. Kenji",
+        "Dr. Mary Ann Smith",
+    ]

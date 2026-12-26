@@ -50,17 +50,30 @@ def _escape_bibtex(value: str) -> str:
     return _collapse_whitespace(value).translate(_BIBTEX_SPECIAL_CHARS)
 
 
+_HONORIFIC_PREFIX_RE = re.compile(
+    r"^(?:(?:dr|prof|professor|mr|mrs|ms|mx|sir|rev)\.?(?:\s+|$))+",
+    re.IGNORECASE,
+)
+
+
+def _strip_honorific_prefixes(value: str) -> str:
+    return _HONORIFIC_PREFIX_RE.sub("", value).strip()
+
+
 def split_author_name(full_name: str) -> tuple[str, str | None]:
-    """Split a display name into (family, given) while preserving multi-word names losslessly."""
+    """Split a display name into (family, given) while stripping leading honorifics."""
     cleaned = _collapse_whitespace(full_name)
     if not cleaned:
         return ("Unknown", None)
     if "," in cleaned:
         family, given = cleaned.split(",", 1)
         family_clean = family.strip()
-        given_clean = given.strip() or None
+        given_clean = _strip_honorific_prefixes(given.strip()) or None
         return (family_clean or cleaned, given_clean)
-    parts = cleaned.split(" ")
+    stripped = _strip_honorific_prefixes(cleaned)
+    if not stripped:
+        return (cleaned, None)
+    parts = stripped.split(" ")
     if len(parts) == 1:
         return (parts[0], None)
     return (parts[-1], " ".join(parts[:-1]))
